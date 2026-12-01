@@ -18,7 +18,10 @@ import {
   loadGoogleSheetsConfig,
   saveGoogleSheetsConfig,
   pushStateToGoogleSheet,
+  checkAndAutoPullFromGoogleSheet,
   isValidAppsScriptUrl,
+  recordDeletedDocumentId,
+  clearDeletedDocumentId,
 } from './services/googleSheetsSyncService';
 import { useNotifications } from './hooks/useNotifications';
 import { Header } from './components/Header';
@@ -95,13 +98,14 @@ export default function App() {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
 
-  // Refs for debounced 24/7 Google Sheets auto-sync
+  // Refs for debounced 24/7 Google Sheets 2-way auto-sync
   const appStateRef = useRef<AppDataState>(appState);
   appStateRef.current = appState;
   const skipNextAutoSyncRef = useRef<boolean>(true);
   const autoSyncInFlightRef = useRef<boolean>(false);
+  const lastAutoCheckAtRef = useRef<number>(0);
 
-  const runBackgroundGoogleSheetsSync = useCallback(async () => {
+  const runBackgroundGoogleSheetsSync = useCallback(async (opts?: { keepalive?: boolean }) => {
     if (autoSyncInFlightRef.current) return;
     const cfg = loadGoogleSheetsConfig();
     if (!cfg.autoSyncEnabled || !isValidAppsScriptUrl(cfg.webAppUrl) || !cfg.secret.trim()) {
@@ -109,7 +113,10 @@ export default function App() {
     }
     autoSyncInFlightRef.current = true;
     try {
-      const res = await pushStateToGoogleSheet(appStateRef.current);
+      const res = await pushStateToGoogleSheet(appStateRef.current, {
+        isBackground: true,
+        keepalive: opts?.keepalive,
+      });
       if (res.ok && res.wasMerged && res.mergedState) {
         skipNextAutoSyncRef.current = true;
         setAppState(ensureSchedulesAndReports(res.mergedState));
@@ -123,17 +130,68 @@ export default function App() {
     }
   }, []);
 
+  const runTwoWayAutoCheck = useCallback(async (force = false) => {
+    if (autoSyncInFlightRef.current) return;
+    const now = Date.now();
+    // Throttle foreground resume checks to once every 90 seconds
+    if (!force && now - lastAutoCheckAtRef.current < 90000) return;
+
+    const cfg = loadGoogleSheetsConfig();
+    if (
+      !cfg.autoSyncEnabled ||
+      !isValidAppsScriptUrl(cfg.webAppUrl) ||
+      !cfg.secret.trim() ||
+      (typeof navigator !== 'undefined' && !navigator.onLine)
+    ) {
+      return;
+    }
+
+    lastAutoCheckAtRef.current = now;
+    autoSyncInFlightRef.current = true;
+    try {
+      const res = await checkAndAutoPullFromGoogleSheet(appStateRef.current);
+      if ((res.action === 'pulled' || res.action === 'merged') && res.data) {
+        skipNextAutoSyncRef.current = true;
+        setAppState(ensureSchedulesAndReports(res.data));
+        if (res.message) {
+          showToast(res.message, 'info');
+        }
+      }
+    } finally {
+      autoSyncInFlightRef.current = false;
+    }
+  }, []);
+
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      const cfg = loadGoogleSheetsConfig();
-      if (cfg.autoSyncEnabled && cfg.pendingSync) {
-        void runBackgroundGoogleSheetsSync();
-      }
+      void runTwoWayAutoCheck(true);
     };
     const handleOffline = () => setIsOnline(false);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        // Flush pending edits early if user switches away / closes app before 8s debounce
+        const cfg = loadGoogleSheetsConfig();
+        if (cfg.autoSyncEnabled && cfg.pendingSync && navigator.onLine) {
+          void runBackgroundGoogleSheetsSync({ keepalive: true });
+        }
+      } else if (document.visibilityState === 'visible') {
+        void runTwoWayAutoCheck(false);
+      }
+    };
+
+    const handlePageHide = () => {
+      const cfg = loadGoogleSheetsConfig();
+      if (cfg.autoSyncEnabled && cfg.pendingSync && navigator.onLine) {
+        void runBackgroundGoogleSheetsSync({ keepalive: true });
+      }
+    };
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
 
     const checkPendingApkAuth = () => {
       const bridge = (window as any).AndroidBridge;
@@ -148,22 +206,19 @@ export default function App() {
     };
     checkPendingApkAuth();
 
-    // Flush any pending offline Google Sheets sync on startup when online
-    const startupCfg = loadGoogleSheetsConfig();
-    if (
-      startupCfg.autoSyncEnabled &&
-      startupCfg.pendingSync &&
-      typeof navigator !== 'undefined' &&
-      navigator.onLine
-    ) {
-      void runBackgroundGoogleSheetsSync();
-    }
+    // On startup: flush pending edits OR pull newer revision from another device
+    const startupTimer = window.setTimeout(() => {
+      void runTwoWayAutoCheck(true);
+    }, 1200);
 
     return () => {
+      window.clearTimeout(startupTimer);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
     };
-  }, [runBackgroundGoogleSheetsSync]);
+  }, [runBackgroundGoogleSheetsSync, runTwoWayAutoCheck]);
 
   // Save to localStorage whenever state changes & schedule 24/7 Google Sheets auto-sync
   useEffect(() => {
@@ -179,13 +234,18 @@ export default function App() {
       return;
     }
 
+    // Mark pendingSync IMMEDIATELY so closing the app before the 8s debounce still pushes on next open
+    if (!cfg.pendingSync) {
+      saveGoogleSheetsConfig({
+        pendingSync: true,
+        lastSyncError:
+          typeof navigator !== 'undefined' && !navigator.onLine
+            ? 'Đang ngoại tuyến — sẽ tự động đẩy lên Google Sheets khi có mạng.'
+            : null,
+      });
+    }
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      if (!cfg.pendingSync) {
-        saveGoogleSheetsConfig({
-          pendingSync: true,
-          lastSyncError: 'Đang ngoại tuyến — sẽ tự động đẩy lên Google Sheets khi có mạng.',
-        });
-      }
       return;
     }
 
@@ -275,6 +335,7 @@ export default function App() {
   ) => {
     setAppState((prev) => {
       const docId = docData.id || `doc-${Date.now()}`;
+      clearDeletedDocumentId(docId);
       const fullDoc = { ...docData, id: docId } as Document;
 
       // Update or add document
@@ -333,6 +394,7 @@ export default function App() {
     });
 
     if (confirmed) {
+      recordDeletedDocumentId(docId);
       setAppState((prev) => {
         const schedulesToDelete = new Set(
           prev.schedules.filter((s) => s.document_id === docId).map((s) => s.id)

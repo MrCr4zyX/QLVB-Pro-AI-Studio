@@ -16,6 +16,8 @@ import {
   CloudOff,
   ShieldCheck,
   Code2,
+  Share2,
+  ClipboardPaste,
 } from 'lucide-react';
 import { AppDataState } from '../../types';
 import {
@@ -24,7 +26,10 @@ import {
   loadGoogleSheetsConfig,
   saveGoogleSheetsConfig,
   isValidAppsScriptUrl,
+  isSampleOnlyData,
   generateStrongSyncSecret,
+  encodeQuickSyncBundle,
+  decodeQuickSyncBundle,
   pingGoogleSheet,
   pushStateToGoogleSheet,
   pullStateFromGoogleSheet,
@@ -76,12 +81,16 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
   const [pullOverwrite, setPullOverwrite] = useState(false);
   const [showGuide, setShowGuide] = useState(() => !loadGoogleSheetsConfig().webAppUrl);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedQuickBundle, setCopiedQuickBundle] = useState(false);
+  const [showPasteBox, setShowPasteBox] = useState(false);
+  const [quickBundleInput, setQuickBundleInput] = useState('');
   const [busyAction, setBusyAction] = useState<'ping' | 'push' | 'pull' | null>(null);
   const [statusBanner, setStatusBanner] = useState<{
     type: 'success' | 'error' | 'info';
     text: string;
   } | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const bundleTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const onConfigUpdated = (e: Event) => {
@@ -96,6 +105,7 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
     return () => {
       window.removeEventListener(GSHEETS_STATUS_EVENT, onConfigUpdated);
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      if (bundleTimerRef.current) window.clearTimeout(bundleTimerRef.current);
     };
   }, []);
 
@@ -111,13 +121,81 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
     return updated;
   };
 
-  const handleGenerateSecret = () => {
+  const handleGenerateSecret = async () => {
+    if (secretInput.trim().length > 0) {
+      const confirmed = await showConfirm({
+        title: 'Đổi mã bí mật SYNC_SECRET?',
+        message:
+          'Bạn đã có mã bí mật. Nếu tạo mã mới, bạn sẽ cần cập nhật lại mã này trong Apps Script (Code.gs) trên Google Sheet và trên các thiết bị khác. Tiếp tục tạo mã mới?',
+        confirmText: 'Tạo mã mới',
+        cancelText: 'Giữ mã cũ',
+        danger: true,
+      });
+      if (!confirmed) return;
+    }
     const nextSecret = generateStrongSyncSecret();
     setSecretInput(nextSecret);
     setShowSecret(true);
     const updated = saveGoogleSheetsConfig({ secret: nextSecret });
     setConfig(updated);
     showToast('Đã tạo mã bí mật mới. Hãy copy lại mã Apps Script để dán vào Google Sheet.', 'info');
+  };
+
+  const handleCopyQuickBundle = async () => {
+    const bundle = encodeQuickSyncBundle(urlInput.trim(), secretInput.trim());
+    if (!bundle) {
+      setStatusBanner({
+        type: 'error',
+        text: 'Hãy nhập đủ URL Apps Script (/exec) và Mã bí mật trước khi sao chép mã cài nhanh.',
+      });
+      return;
+    }
+    const ok = await copyTextSafely(bundle);
+    if (ok) {
+      setCopiedQuickBundle(true);
+      showToast('Đã sao chép Mã cài nhanh! Dán 1 lần trên PWA/APK máy mới để kết nối ngay.', 'success');
+      if (bundleTimerRef.current) window.clearTimeout(bundleTimerRef.current);
+      bundleTimerRef.current = window.setTimeout(() => setCopiedQuickBundle(false), 3000);
+    } else {
+      showToast('Trình duyệt không cho phép tự sao chép. Vui lòng thử lại.', 'warning');
+    }
+  };
+
+  const handleApplyQuickBundle = async () => {
+    const decoded = decodeQuickSyncBundle(quickBundleInput);
+    if (!decoded) {
+      setStatusBanner({
+        type: 'error',
+        text: 'Mã cài nhanh không hợp lệ. Hãy sao chép nguyên chuỗi bắt đầu bằng QLVB_SYNC_V1: từ máy đã kết nối.',
+      });
+      return;
+    }
+    setUrlInput(decoded.webAppUrl);
+    setSecretInput(decoded.secret);
+    const updated = saveGoogleSheetsConfig({
+      webAppUrl: decoded.webAppUrl,
+      secret: decoded.secret,
+      lastSyncError: null,
+    });
+    setConfig(updated);
+    setQuickBundleInput('');
+    setShowPasteBox(false);
+
+    setBusyAction('ping');
+    setStatusBanner({ type: 'info', text: 'Đã nạp cấu hình! Đang kiểm tra kết nối tới Google Sheets...' });
+    const res = await pingGoogleSheet(decoded.webAppUrl, decoded.secret);
+    setBusyAction(null);
+    if (res.ok) {
+      playSuccessChime();
+      setStatusBanner({
+        type: 'success',
+        text: `${res.message}. Bạn có thể bấm "Tải từ Sheet về" rồi bật Tự động đồng bộ.`,
+      });
+      setShowGuide(false);
+    } else {
+      playAlertChime();
+      setStatusBanner({ type: 'error', text: res.message });
+    }
   };
 
   const handleCopyScript = async () => {
@@ -189,7 +267,52 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
   };
 
   const handlePushNow = async () => {
-    persistInputs();
+    const activeCfg = persistInputs();
+
+    // Safety guard 1: confirm before pushing 0 documents
+    if (appState.documents.length === 0) {
+      const confirmedEmpty = await showConfirm({
+        title: 'Xác nhận đẩy dữ liệu trống?',
+        message:
+          'Trên máy hiện có 0 văn bản. Nếu tiếp tục đẩy lên Google Sheet đang khớp phiên bản, dữ liệu trên Sheet có thể bị cập nhật về trống. Bạn có chắc chắn muốn tiếp tục?',
+        confirmText: 'Vẫn đẩy lên',
+        cancelText: 'Hủy',
+        danger: true,
+      });
+      if (!confirmedEmpty) return;
+    }
+
+    // Safety guard 2: new device with only 5 sample docs pushing to an already-populated Sheet
+    if (activeCfg.lastSyncedRevision === 0 && isSampleOnlyData(appState)) {
+      setBusyAction('ping');
+      const ping = await pingGoogleSheet(urlInput.trim(), secretInput.trim());
+      setBusyAction(null);
+      if (ping.ok && (ping.revision || 0) > 0) {
+        const pullInstead = await showConfirm({
+          title: 'Google Sheet đã có dữ liệu thật!',
+          message: `Google Sheet hiện đang có Phiên bản #${ping.revision}, còn máy này mới chỉ có 5 văn bản mẫu. Nếu đẩy lên, 5 văn bản mẫu sẽ bị trộn chung vào Sheet. Bạn có muốn Tải dữ liệu từ Sheet về (thay cho dữ liệu mẫu) ngay không?`,
+          confirmText: 'Tải từ Sheet về ngay',
+          cancelText: 'Hủy thao tác',
+        });
+        if (pullInstead) {
+          setBusyAction('pull');
+          setStatusBanner({ type: 'info', text: 'Đang tải dữ liệu thật từ Google Sheets về máy...' });
+          const pullRes = await pullStateFromGoogleSheet(appState, true);
+          setBusyAction(null);
+          if (pullRes.ok && pullRes.data) {
+            onApplyRemoteState(pullRes.data);
+            playSuccessChime();
+            setStatusBanner({ type: 'success', text: pullRes.message });
+            showToast('Đã tải dữ liệu thật từ Google Sheets về máy!', 'success');
+          } else {
+            playAlertChime();
+            setStatusBanner({ type: 'error', text: pullRes.message });
+          }
+        }
+        return;
+      }
+    }
+
     setBusyAction('push');
     setStatusBanner({ type: 'info', text: 'Đang đẩy 9 bảng dữ liệu lên Google Sheets...' });
     const res = await pushStateToGoogleSheet(appState, {
@@ -391,6 +514,63 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
             </button>
           </div>
         </div>
+        {/* 1-tap quick setup strip for secondary PWA / APK devices */}
+        <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] text-slate-500 font-medium">
+            Cài nhanh sang PWA / APK / máy khác:
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleCopyQuickBundle}
+              disabled={!isConfigured}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[11px] font-bold text-slate-700 hover:text-blue-700 transition disabled:opacity-45"
+            >
+              {copiedQuickBundle ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5 text-blue-600" />}
+              <span>{copiedQuickBundle ? 'Đã chép mã cài nhanh!' : 'Chép mã cài nhanh'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPasteBox((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[11px] font-bold text-slate-700 hover:text-blue-700 transition"
+            >
+              <ClipboardPaste className="w-3.5 h-3.5 text-blue-600" />
+              <span>Dán cấu hình máy mới</span>
+            </button>
+          </div>
+        </div>
+
+        {showPasteBox && (
+          <div className="pt-1.5 space-y-2">
+            <input
+              type="text"
+              value={quickBundleInput}
+              onChange={(e) => setQuickBundleInput(e.target.value)}
+              placeholder="Dán chuỗi QLVB_SYNC_V1:... đã sao chép từ máy cũ"
+              className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 font-mono"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPasteBox(false);
+                  setQuickBundleInput('');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-600 transition"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyQuickBundle}
+                disabled={!quickBundleInput.trim() || busyAction !== null}
+                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-[11px] font-bold text-white transition disabled:opacity-45"
+              >
+                Áp dụng & Kiểm tra ngay
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Action buttons */}

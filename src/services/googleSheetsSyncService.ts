@@ -41,6 +41,7 @@ export interface GoogleSheetsPushResult {
   mergedState?: AppDataState;
   wasMerged?: boolean;
   queuedOffline?: boolean;
+  blockedSafety?: boolean;
 }
 
 export interface GoogleSheetsPullResult {
@@ -57,7 +58,22 @@ export interface GoogleSheetsPullResult {
   };
 }
 
+export interface GoogleSheetsAutoCheckResult {
+  action: 'none' | 'pulled' | 'pushed' | 'merged';
+  revision?: number;
+  data?: AppDataState;
+  message?: string;
+}
+
+export interface DeletedDocTombstone {
+  id: string;
+  deletedAt: number;
+}
+
 const CONFIG_STORAGE_KEY = 'qlvb_gsheets_sync_config_v1';
+const DELETED_DOCS_STORAGE_KEY = 'qlvb_gsheets_deleted_docs_v1';
+const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const QUICK_BUNDLE_PREFIX = 'QLVB_SYNC_V1:';
 export const GSHEETS_STATUS_EVENT = 'qlvb-gsheets-status-updated';
 
 function detectDefaultDeviceLabel(): string {
@@ -166,6 +182,115 @@ export function generateStrongSyncSecret(): string {
     out += alphabet[bytes[i] % alphabet.length];
   }
   return out;
+}
+
+/**
+ * Detect whether current local data only contains the initial 5 demo documents (doc-001..doc-005).
+ */
+export function isSampleOnlyData(state: AppDataState): boolean {
+  if (!Array.isArray(state.documents) || state.documents.length === 0 || state.documents.length > 5) {
+    return false;
+  }
+  return state.documents.every((d) => /^doc-00[1-5]$/.test(d.id));
+}
+
+/**
+ * Encode URL + SYNC_SECRET into a compact 1-tap transfer string for new PWA/APK devices.
+ */
+export function encodeQuickSyncBundle(webAppUrl: string, secret: string): string | null {
+  const cleanUrl = (webAppUrl || '').trim();
+  const cleanSecret = (secret || '').trim();
+  if (!isValidAppsScriptUrl(cleanUrl) || !cleanSecret) return null;
+  try {
+    const json = JSON.stringify({ u: cleanUrl, s: cleanSecret });
+    const bytes = new TextEncoder().encode(json);
+    let binary = '';
+    bytes.forEach((b) => {
+      binary += String.fromCharCode(b);
+    });
+    return `${QUICK_BUNDLE_PREFIX}${window.btoa(binary)}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Decode a 1-tap sync bundle string into validated webAppUrl and secret.
+ */
+export function decodeQuickSyncBundle(
+  raw: string
+): { webAppUrl: string; secret: string } | null {
+  const clean = (raw || '').trim();
+  if (!clean.startsWith(QUICK_BUNDLE_PREFIX)) return null;
+  try {
+    const b64 = clean.slice(QUICK_BUNDLE_PREFIX.length).trim();
+    const binary = window.atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    const u = typeof parsed?.u === 'string' ? parsed.u.trim() : '';
+    const s = typeof parsed?.s === 'string' ? parsed.s.trim() : '';
+    if (!isValidAppsScriptUrl(u) || !s) return null;
+    return { webAppUrl: u, secret: s };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Load active local deletion tombstones (pruned after 30 days) so concurrent merges
+ * do not resurrect recently deleted documents.
+ */
+export function loadDeletedDocumentTombstones(): DeletedDocTombstone[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(DELETED_DOCS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const cutoff = Date.now() - TOMBSTONE_TTL_MS;
+    return parsed
+      .filter(
+        (item): item is DeletedDocTombstone =>
+          Boolean(item) &&
+          typeof item.id === 'string' &&
+          item.id.trim().length > 0 &&
+          typeof item.deletedAt === 'number' &&
+          item.deletedAt >= cutoff
+      )
+      .slice(0, 300);
+  } catch {
+    return [];
+  }
+}
+
+function saveDeletedDocumentTombstones(list: DeletedDocTombstone[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(DELETED_DOCS_STORAGE_KEY, JSON.stringify(list.slice(0, 300)));
+  } catch {
+    // Ignore storage quota/restriction errors
+  }
+}
+
+export function recordDeletedDocumentId(docId: string): void {
+  const cleanId = (docId || '').trim();
+  if (!cleanId) return;
+  const existing = loadDeletedDocumentTombstones().filter((item) => item.id !== cleanId);
+  existing.unshift({ id: cleanId, deletedAt: Date.now() });
+  saveDeletedDocumentTombstones(existing);
+}
+
+export function clearDeletedDocumentId(docId: string): void {
+  const cleanId = (docId || '').trim();
+  if (!cleanId) return;
+  const existing = loadDeletedDocumentTombstones();
+  const filtered = existing.filter((item) => item.id !== cleanId);
+  if (filtered.length !== existing.length) {
+    saveDeletedDocumentTombstones(filtered);
+  }
 }
 
 /**
@@ -380,12 +505,29 @@ export function parseRemoteSheetsData(
 }
 
 /**
- * Conflict-free ID-based merge preferring newer updated/result_updated timestamps
+ * Conflict-free ID-based merge preferring newer updated/result_updated timestamps,
+ * honoring local deletion tombstones (preventing delete resurrection),
  * and strictly deduplicating relations & audit/change logs.
  */
-export function mergeAppDataStates(local: AppDataState, remote: AppDataState): AppDataState {
+export function mergeAppDataStates(
+  local: AppDataState,
+  remote: AppDataState,
+  tombstones: DeletedDocTombstone[] = loadDeletedDocumentTombstones()
+): AppDataState {
+  const tombstoneMap = new Map<string, number>();
+  tombstones.forEach((t) => tombstoneMap.set(t.id, t.deletedAt));
+
   const docMap = new Map<string, Document>();
-  remote.documents.forEach((d) => docMap.set(d.id, d));
+  remote.documents.forEach((d) => {
+    const deletedAt = tombstoneMap.get(d.id);
+    if (deletedAt) {
+      const remoteTs = Date.parse(d.updated || '') || 0;
+      if (deletedAt >= remoteTs) {
+        return; // Respect local deletion instead of resurrecting
+      }
+    }
+    docMap.set(d.id, d);
+  });
   local.documents.forEach((d) => {
     const existing = docMap.get(d.id);
     if (!existing) {
@@ -397,13 +539,24 @@ export function mergeAppDataStates(local: AppDataState, remote: AppDataState): A
     }
   });
 
+  const validDocIds = new Set(docMap.keys());
+
   const schedMap = new Map<string, Schedule>();
-  remote.schedules.forEach((s) => schedMap.set(s.id, s));
-  local.schedules.forEach((s) => schedMap.set(s.id, s));
+  remote.schedules.forEach((s) => {
+    if (validDocIds.has(s.document_id)) schedMap.set(s.id, s);
+  });
+  local.schedules.forEach((s) => {
+    if (validDocIds.has(s.document_id)) schedMap.set(s.id, s);
+  });
+
+  const validScheduleIds = new Set(schedMap.keys());
 
   const repMap = new Map<string, ReportHistory>();
-  remote.reports.forEach((r) => repMap.set(r.id, r));
+  remote.reports.forEach((r) => {
+    if (validScheduleIds.has(r.schedule_id)) repMap.set(r.id, r);
+  });
   local.reports.forEach((r) => {
+    if (!validScheduleIds.has(r.schedule_id)) return;
     const existing = repMap.get(r.id);
     if (!existing) {
       repMap.set(r.id, r);
@@ -429,12 +582,16 @@ export function mergeAppDataStates(local: AppDataState, remote: AppDataState): A
 
   const docFieldMap = new Map<string, DocumentField>();
   [...remote.documentFields, ...local.documentFields].forEach((df) => {
-    docFieldMap.set(`${df.document_id}::${df.field_id}`, df);
+    if (validDocIds.has(df.document_id)) {
+      docFieldMap.set(`${df.document_id}::${df.field_id}`, df);
+    }
   });
 
   const amendMap = new Map<string, DocumentAmendment>();
   [...remote.documentAmendments, ...local.documentAmendments].forEach((da) => {
-    amendMap.set(`${da.document_id}::${da.amendment_id}`, da);
+    if (validDocIds.has(da.document_id) && validDocIds.has(da.amendment_id)) {
+      amendMap.set(`${da.document_id}::${da.amendment_id}`, da);
+    }
   });
 
   const auditMap = new Map<string, ResultAudit>();
@@ -467,7 +624,7 @@ export function mergeAppDataStates(local: AppDataState, remote: AppDataState): A
 async function postToAppsScript(
   webAppUrl: string,
   payload: Record<string, unknown>,
-  timeoutMs = 25000
+  options?: { timeoutMs?: number; keepalive?: boolean }
 ): Promise<any> {
   if (!isValidAppsScriptUrl(webAppUrl)) {
     throw new Error(
@@ -475,18 +632,23 @@ async function postToAppsScript(
     );
   }
 
+  const timeoutMs = options?.timeoutMs ?? 25000;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const bodyStr = JSON.stringify(payload);
+  // Browsers enforce a ~64KB ceiling on keepalive fetch bodies
+  const useKeepalive = Boolean(options?.keepalive) && bodyStr.length < 60000;
 
   try {
     const resp = await fetch(webAppUrl.trim(), {
       method: 'POST',
       redirect: 'follow',
+      keepalive: useKeepalive,
       headers: {
         // text/plain avoids CORS preflight (OPTIONS) which Apps Script Web Apps do not serve
         'Content-Type': 'text/plain;charset=utf-8',
       },
-      body: JSON.stringify(payload),
+      body: bodyStr,
       signal: controller.signal,
     });
 
@@ -556,7 +718,12 @@ export async function pingGoogleSheet(
 
 export async function pushStateToGoogleSheet(
   state: AppDataState,
-  options?: { force?: boolean; configOverride?: Partial<GoogleSheetsSyncConfig> }
+  options?: {
+    force?: boolean;
+    isBackground?: boolean;
+    keepalive?: boolean;
+    configOverride?: Partial<GoogleSheetsSyncConfig>;
+  }
 ): Promise<GoogleSheetsPushResult> {
   const cfg = {
     ...loadGoogleSheetsConfig(),
@@ -568,6 +735,17 @@ export async function pushStateToGoogleSheet(
       ok: false,
       message: 'Chưa cấu hình đầy đủ URL Apps Script (/exec) và Mã bí mật.',
     };
+  }
+
+  // Safety rail: never silently overwrite a populated Google Sheet with 0 local documents in background
+  if (options?.isBackground && state.documents.length === 0 && cfg.lastSyncedRevision > 0) {
+    const msg =
+      'Tạm dừng tự động đẩy vì máy hiện có 0 văn bản (tránh xóa nhầm dữ liệu trên Sheet). Hãy bấm "Đẩy lên Sheet ngay" nếu bạn thực sự muốn cập nhật.';
+    saveGoogleSheetsConfig({
+      pendingSync: false,
+      lastSyncError: msg,
+    });
+    return { ok: false, blockedSafety: true, message: msg };
   }
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -584,27 +762,35 @@ export async function pushStateToGoogleSheet(
 
   try {
     const sheetsPayload = serializeStateForSheets(state);
-    const res = await postToAppsScript(cfg.webAppUrl, {
-      action: 'push',
-      secret: cfg.secret.trim(),
-      expectedRevision: options?.force ? null : cfg.lastSyncedRevision,
-      force: Boolean(options?.force),
-      deviceName: cfg.deviceLabel,
-      sheets: sheetsPayload,
-    });
+    const res = await postToAppsScript(
+      cfg.webAppUrl,
+      {
+        action: 'push',
+        secret: cfg.secret.trim(),
+        expectedRevision: options?.force ? null : cfg.lastSyncedRevision,
+        force: Boolean(options?.force),
+        deviceName: cfg.deviceLabel,
+        sheets: sheetsPayload,
+      },
+      { keepalive: options?.keepalive }
+    );
 
     // Optimistic lock conflict: another device pushed a newer revision -> auto-merge & retry once
     if (res && res.conflict && res.data) {
       const remoteState = parseRemoteSheetsData(res.data, state);
-      const mergedState = mergeAppDataStates(state, remoteState);
-      const retryRes = await postToAppsScript(cfg.webAppUrl, {
-        action: 'push',
-        secret: cfg.secret.trim(),
-        expectedRevision: Number(res.revision || 0),
-        force: false,
-        deviceName: cfg.deviceLabel,
-        sheets: serializeStateForSheets(mergedState),
-      });
+      const mergedState = mergeAppDataStates(state, remoteState, loadDeletedDocumentTombstones());
+      const retryRes = await postToAppsScript(
+        cfg.webAppUrl,
+        {
+          action: 'push',
+          secret: cfg.secret.trim(),
+          expectedRevision: Number(res.revision || 0),
+          force: false,
+          deviceName: cfg.deviceLabel,
+          sheets: serializeStateForSheets(mergedState),
+        },
+        { keepalive: options?.keepalive }
+      );
 
       if (!retryRes?.ok) {
         const errMsg = retryRes?.error || 'Xung đột đồng bộ liên tiếp. Vui lòng thử lại.';
@@ -736,6 +922,68 @@ export async function pullStateFromGoogleSheet(
       message: err?.message || 'Lỗi tải dữ liệu từ Google Sheets.',
     };
   }
+}
+
+/**
+ * 2-way background check on startup / foreground resume:
+ * - If local has unsynced edits (`pendingSync`), pushes (with conflict auto-merge if needed).
+ * - Otherwise pings server; if another device pushed a newer revision, automatically pulls it.
+ */
+export async function checkAndAutoPullFromGoogleSheet(
+  currentState: AppDataState
+): Promise<GoogleSheetsAutoCheckResult> {
+  const cfg = loadGoogleSheetsConfig();
+  if (
+    !cfg.autoSyncEnabled ||
+    !isValidAppsScriptUrl(cfg.webAppUrl) ||
+    !cfg.secret.trim() ||
+    (typeof navigator !== 'undefined' && !navigator.onLine)
+  ) {
+    return { action: 'none' };
+  }
+
+  // 1. Outbound pending edits take priority (handles both clean push and conflict merge)
+  if (cfg.pendingSync) {
+    const pushRes = await pushStateToGoogleSheet(currentState, { isBackground: true });
+    if (pushRes.ok && pushRes.wasMerged && pushRes.mergedState) {
+      return {
+        action: 'merged',
+        revision: pushRes.revision,
+        data: pushRes.mergedState,
+        message: pushRes.message,
+      };
+    }
+    if (pushRes.ok) {
+      return {
+        action: 'pushed',
+        revision: pushRes.revision,
+        message: pushRes.message,
+      };
+    }
+    return { action: 'none' };
+  }
+
+  // 2. Inbound check: only auto-pull when device has already synced at least once (rev > 0)
+  //    OR device currently only has initial sample data.
+  const ping = await pingGoogleSheet(cfg.webAppUrl, cfg.secret);
+  if (!ping.ok) return { action: 'none' };
+
+  const serverRev = Number(ping.revision || 0);
+  if (serverRev <= cfg.lastSyncedRevision || serverRev === 0) {
+    return { action: 'none' };
+  }
+
+  const canOverwriteCleanly = cfg.lastSyncedRevision > 0 || isSampleOnlyData(currentState);
+  const pullRes = await pullStateFromGoogleSheet(currentState, canOverwriteCleanly);
+  if (pullRes.ok && pullRes.data) {
+    return {
+      action: 'pulled',
+      revision: pullRes.revision,
+      data: pullRes.data,
+      message: `Đã tự động cập nhật dữ liệu mới từ Google Sheets (Phiên bản #${pullRes.revision || serverRev}).`,
+    };
+  }
+  return { action: 'none' };
 }
 
 /**
