@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
 import {
   TabType,
   Document,
@@ -14,6 +14,12 @@ import {
   getEnrichedDocuments,
   ensureSchedulesAndReports,
 } from './services/storageService';
+import {
+  loadGoogleSheetsConfig,
+  saveGoogleSheetsConfig,
+  pushStateToGoogleSheet,
+  isValidAppsScriptUrl,
+} from './services/googleSheetsSyncService';
 import { useNotifications } from './hooks/useNotifications';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
@@ -23,6 +29,7 @@ import { ReportsTab } from './components/ReportsTab';
 import { CalendarTab } from './components/CalendarTab';
 import { ReportResultModal } from './components/ReportResultModal';
 import { NotificationModal } from './components/NotificationModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppFeedbackHost, showConfirm, showToast } from './components/AppFeedback';
 
 const loadDocumentModal = () =>
@@ -88,8 +95,42 @@ export default function App() {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
 
+  // Refs for debounced 24/7 Google Sheets auto-sync
+  const appStateRef = useRef<AppDataState>(appState);
+  appStateRef.current = appState;
+  const skipNextAutoSyncRef = useRef<boolean>(true);
+  const autoSyncInFlightRef = useRef<boolean>(false);
+
+  const runBackgroundGoogleSheetsSync = useCallback(async () => {
+    if (autoSyncInFlightRef.current) return;
+    const cfg = loadGoogleSheetsConfig();
+    if (!cfg.autoSyncEnabled || !isValidAppsScriptUrl(cfg.webAppUrl) || !cfg.secret.trim()) {
+      return;
+    }
+    autoSyncInFlightRef.current = true;
+    try {
+      const res = await pushStateToGoogleSheet(appStateRef.current);
+      if (res.ok && res.wasMerged && res.mergedState) {
+        skipNextAutoSyncRef.current = true;
+        setAppState(ensureSchedulesAndReports(res.mergedState));
+        showToast(
+          'Đã tự động gộp dữ liệu mới từ thiết bị khác trên Google Sheets.',
+          'info'
+        );
+      }
+    } finally {
+      autoSyncInFlightRef.current = false;
+    }
+  }, []);
+
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
+    const handleOnline = () => {
+      setIsOnline(true);
+      const cfg = loadGoogleSheetsConfig();
+      if (cfg.autoSyncEnabled && cfg.pendingSync) {
+        void runBackgroundGoogleSheetsSync();
+      }
+    };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -107,16 +148,53 @@ export default function App() {
     };
     checkPendingApkAuth();
 
+    // Flush any pending offline Google Sheets sync on startup when online
+    const startupCfg = loadGoogleSheetsConfig();
+    if (
+      startupCfg.autoSyncEnabled &&
+      startupCfg.pendingSync &&
+      typeof navigator !== 'undefined' &&
+      navigator.onLine
+    ) {
+      void runBackgroundGoogleSheetsSync();
+    }
+
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [runBackgroundGoogleSheetsSync]);
 
-  // Save to localStorage whenever state changes
+  // Save to localStorage whenever state changes & schedule 24/7 Google Sheets auto-sync
   useEffect(() => {
     saveAppData(appState);
-  }, [appState]);
+
+    if (skipNextAutoSyncRef.current) {
+      skipNextAutoSyncRef.current = false;
+      return;
+    }
+
+    const cfg = loadGoogleSheetsConfig();
+    if (!cfg.autoSyncEnabled || !isValidAppsScriptUrl(cfg.webAppUrl) || !cfg.secret.trim()) {
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (!cfg.pendingSync) {
+        saveGoogleSheetsConfig({
+          pendingSync: true,
+          lastSyncError: 'Đang ngoại tuyến — sẽ tự động đẩy lên Google Sheets khi có mạng.',
+        });
+      }
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void runBackgroundGoogleSheetsSync();
+    }, 8000);
+
+    return () => window.clearTimeout(timer);
+  }, [appState, runBackgroundGoogleSheetsSync]);
 
   // Silently prefetch DocumentModal during browser idle time after startup paint
   useEffect(() => {
@@ -509,14 +587,20 @@ export default function App() {
         )}
 
         {currentTab === 'sync' && (
-          <Suspense fallback={<TabLoadingFallback />}>
-            <SyncTab
-              appState={appState}
-              onUpdateState={(newState) => {
-                setAppState(ensureSchedulesAndReports(newState));
-              }}
-            />
-          </Suspense>
+          <ErrorBoundary compact fallbackTitle="Sự cố tải màn hình Đồng bộ">
+            <Suspense fallback={<TabLoadingFallback />}>
+              <SyncTab
+                appState={appState}
+                onUpdateState={(newState) => {
+                  setAppState(ensureSchedulesAndReports(newState));
+                }}
+                onApplyRemoteState={(newState) => {
+                  skipNextAutoSyncRef.current = true;
+                  setAppState(ensureSchedulesAndReports(newState));
+                }}
+              />
+            </Suspense>
+          </ErrorBoundary>
         )}
       </main>
 

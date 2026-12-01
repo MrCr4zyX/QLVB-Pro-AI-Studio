@@ -14,6 +14,8 @@ import {
   parseFlexibleDate,
   searchKey,
   formatDateInputMask,
+  toLocalIsoDate,
+  daysInMonth,
 } from '../utils/dateUtils';
 import { ATTACHMENT_PREFIX, getAttachment, saveAttachment, openAttachment, chooseAttachmentFolder } from '../services/attachmentService';
 import { prepareImageForScan, scanDocumentImage, ScanMode, ScanEngine } from '../utils/documentScanner';
@@ -102,6 +104,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   const highlightTimerRef = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const webcamActiveRef = useRef(false);
 
   useEffect(() => {
     if (documentToEdit) {
@@ -164,7 +167,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
     } else {
       // New document defaults
       const today = new Date();
-      setIssued(displayDate(today.toISOString().slice(0, 10)));
+      setIssued(displayDate(toLocalIsoDate(today)));
       setNumber('');
       setSymbol('');
       setSecurityLevel('Thường');
@@ -230,6 +233,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   }, [attachment, isOpen]);
 
   const stopWebcamStream = useCallback(() => {
+    webcamActiveRef.current = false;
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       mediaStreamRef.current = null;
@@ -477,6 +481,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
 
     // On desktop, open live webcam viewfinder (with fallback to file picker on error)
     setWebcamError(null);
+    webcamActiveRef.current = true;
     setWebcamOpen(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -487,12 +492,18 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
         },
         audio: false,
       });
+      if (!webcamActiveRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
       }
     } catch {
-      setWebcamError('Không thể mở camera trên thiết bị này. Bạn có thể chọn ảnh có sẵn từ máy.');
+      if (webcamActiveRef.current) {
+        setWebcamError('Không thể mở camera trên thiết bị này. Bạn có thể chọn ảnh có sẵn từ máy.');
+      }
     }
   };
 
@@ -608,8 +619,18 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
             return;
           }
           const [d, m] = parts.map((p) => parseInt(p, 10));
+          if (m < 1 || m > 12) {
+            showToast(`${item.kind}: Tháng phải từ 1 đến 12`, 'warning');
+            return;
+          }
           const currentYear = new Date().getFullYear();
-          const startDate = `${currentYear}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const maxDayInMonth = daysInMonth(currentYear, m);
+          if (d < 1 || d > 31) {
+            showToast(`${item.kind}: Ngày phải từ 1 đến 31`, 'warning');
+            return;
+          }
+          const safeD = Math.min(d, maxDayInMonth);
+          const startDate = `${currentYear}-${String(m).padStart(2, '0')}-${String(safeD).padStart(2, '0')}`;
           parsedSchedules.push({
             id: `sch-${docId}-${item.kind}`,
             document_id: docId,

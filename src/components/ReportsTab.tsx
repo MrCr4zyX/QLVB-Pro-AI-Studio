@@ -15,7 +15,7 @@ import {
   Edit2,
 } from 'lucide-react';
 import { EnrichedReport } from '../types';
-import { searchKey, formatDocCode, displayDate } from '../utils/dateUtils';
+import { searchKey, formatDocCode, displayDate, toLocalIsoDate } from '../utils/dateUtils';
 
 interface ReportsTabProps {
   reports: EnrichedReport[];
@@ -39,7 +39,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
   const filteredReports = useMemo(() => {
     const key = searchKey(searchTerm);
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = toLocalIsoDate();
 
     return reports.filter((r) => {
       // Preserve the Dashboard period scope when navigating from KPI cards.

@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { saveWorkbookToQlvbFolder } from './fileExportUtils';
+import { toLocalIsoDate } from './dateUtils';
 import {
   Document,
   Schedule,
@@ -340,16 +341,36 @@ export async function importFromExcelBuffer(
       const fieldMap = new Map(currentData.workFields.map((f) => [f.id, f]));
       importedFields.forEach((f) => fieldMap.set(f.id, f));
 
+      const docFieldMap = new Map<string, DocumentField>();
+      [...currentData.documentFields, ...importedDocFields].forEach((df) => {
+        docFieldMap.set(`${df.document_id}::${df.field_id}`, df);
+      });
+
+      const amendMap = new Map<string, DocumentAmendment>();
+      [...currentData.documentAmendments, ...importedAmendments].forEach((da) => {
+        amendMap.set(`${da.document_id}::${da.amendment_id}`, da);
+      });
+
+      const auditMap = new Map<string, ResultAudit>();
+      [...currentData.resultAudits, ...importedAudits].forEach((a) => {
+        auditMap.set(a.id, a);
+      });
+
+      const logMap = new Map<string, DocumentChangeLog>();
+      [...currentData.changeLogs, ...importedLogs].forEach((l) => {
+        logMap.set(l.id, l);
+      });
+
       nextState = {
         documents: Array.from(docMap.values()),
         schedules: Array.from(schedMap.values()),
         reports: Array.from(repMap.values()),
         documentTypes: Array.from(typeMap.values()),
         workFields: Array.from(fieldMap.values()),
-        documentFields: [...currentData.documentFields, ...importedDocFields],
-        documentAmendments: [...currentData.documentAmendments, ...importedAmendments],
-        resultAudits: [...currentData.resultAudits, ...importedAudits],
-        changeLogs: [...currentData.changeLogs, ...importedLogs],
+        documentFields: Array.from(docFieldMap.values()),
+        documentAmendments: Array.from(amendMap.values()),
+        resultAudits: Array.from(auditMap.values()),
+        changeLogs: Array.from(logMap.values()),
       };
     }
 
@@ -401,7 +422,7 @@ function importSimplifiedSheet(
     const symbol = String(r['Ký hiệu'] || r.symbol || '').trim();
     const agency = String(r['Cơ quan ký'] || r['Cơ quan'] || r.agency || '').trim();
     const summary = String(r['Trích yếu'] || r['Nội dung'] || r.summary || '').trim();
-    const issued = String(r['Ngày ban hành'] || r.issued || new Date().toISOString().slice(0, 10)).trim();
+    const issued = String(r['Ngày ban hành'] || r.issued || toLocalIsoDate()).trim();
 
     if (!summary && !number) return;
 

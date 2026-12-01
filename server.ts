@@ -89,6 +89,7 @@ async function startServer() {
       }
       if (/\b503\b|UNAVAILABLE|high demand/i.test(msg)) return 503;
       if (/\b429\b|RESOURCE_EXHAUSTED/i.test(msg)) return 429;
+      if (/\b404\b|NOT_FOUND/i.test(msg)) return 404;
       if (/\b403\b|PERMISSION_DENIED/i.test(msg)) return 403;
       if (/\b400\b|API_KEY_INVALID/i.test(msg)) return 400;
       return undefined;
@@ -257,8 +258,14 @@ async function startServer() {
         } catch (err: any) {
           lastError = err;
           const status = extractErrorStatus(err);
-          const isTransient = status === 500 || status === 503 || status === 504 || !status;
-          if (!isTransient) {
+          const isSwitchable =
+            status === 404 ||
+            status === 429 ||
+            status === 500 ||
+            status === 503 ||
+            status === 504 ||
+            !status;
+          if (!isSwitchable) {
             throw err;
           }
         }
@@ -414,10 +421,40 @@ async function startServer() {
           }
         } catch (e) {}
 
-        if (state && state.pwaOrigin) {
+        function isAllowedReturnOrigin(rawOrigin) {
+          if (typeof rawOrigin !== 'string' || !rawOrigin.trim()) return false;
+          try {
+            var parsed = new URL(rawOrigin);
+            if (parsed.protocol === 'https:') return true;
+            if (
+              parsed.protocol === 'http:' &&
+              (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+            ) {
+              return true;
+            }
+            return false;
+          } catch (e) {
+            return false;
+          }
+        }
+
+        function setActionLink(href, label) {
+          var container = document.getElementById('actions');
+          if (!container) return;
+          while (container.firstChild) {
+            container.removeChild(container.firstChild);
+          }
+          var anchor = document.createElement('a');
+          anchor.className = 'btn';
+          anchor.href = href;
+          anchor.textContent = label;
+          container.appendChild(anchor);
+        }
+
+        if (state && state.pwaOrigin && isAllowedReturnOrigin(state.pwaOrigin)) {
           var sep = state.pwaOrigin.indexOf('?') !== -1 ? '&' : '?';
           var returnUrl = state.pwaOrigin + sep + 'code=' + encodeURIComponent(bridgeCode) + '&tab=sync';
-          document.getElementById('actions').innerHTML = '<a class="btn" href="' + returnUrl + '">Quay về ứng dụng PWA ngay</a>';
+          setActionLink(returnUrl, 'Quay về ứng dụng PWA ngay');
           window.location.replace(returnUrl);
           return;
         }
@@ -426,7 +463,7 @@ async function startServer() {
           var deepLink = 'k02qlvb://auth?code=' + encodeURIComponent(bridgeCode);
           document.getElementById('title').textContent = '✓ Đã xác thực Google Drive thành công!';
           document.getElementById('desc').textContent = 'Đang mở lại ứng dụng QLVB PRO...';
-          document.getElementById('actions').innerHTML = '<a class="btn" href="' + deepLink + '">Mở Ứng Dụng QLVB PRO</a>';
+          setActionLink(deepLink, 'Mở Ứng Dụng QLVB PRO');
           window.location.href = deepLink;
           return;
         }

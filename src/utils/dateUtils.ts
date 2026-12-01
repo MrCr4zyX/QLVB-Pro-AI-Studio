@@ -19,6 +19,34 @@ export function searchKey(value: unknown): string {
 }
 
 /**
+ * Format a Date object to local YYYY-MM-DD (avoids UTC+7 midnight shift from toISOString().slice(0, 10))
+ */
+export function toLocalIsoDate(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Parse YYYY-MM-DD (or YYYY-MM / YYYY) strictly as a local-midnight Date object.
+ * Returns null if the string is invalid.
+ */
+export function parseIsoToLocalDate(iso: string | null | undefined): Date | null {
+  if (!iso || typeof iso !== 'string') return null;
+  const clean = iso.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(clean);
+  if (!match) return null;
+  const y = parseInt(match[1], 10);
+  const m = parseInt(match[2], 10);
+  const d = parseInt(match[3], 10);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(y, m - 1, d);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt;
+}
+
+/**
  * Format ISO date (YYYY-MM-DD) to Vietnamese standard DD/MM/YYYY
  */
 export function displayDate(iso: string | null | undefined): string {
@@ -321,12 +349,13 @@ export function periodProjection(iso: string): string {
 export function generateDueDates(schedule: Schedule, todayInput?: Date): string[] {
   const today = todayInput || new Date();
   const todayYear = today.getFullYear();
-  const kind = schedule.kind;
+  const kind = schedule.kind || '';
 
   if (kind.startsWith('Định kỳ')) {
-    const day = schedule.day_of_month || 15;
-    const startIso = schedule.start_date || today.toISOString().slice(0, 10);
-    const startDate = new Date(startIso);
+    const day = Math.min(31, Math.max(1, Number(schedule.day_of_month) || 15));
+    const startIso = schedule.start_date || toLocalIsoDate(today);
+    const startDate = parseIsoToLocalDate(periodProjection(startIso));
+    if (!startDate) return [];
     const result: string[] = [];
 
     if (schedule.repeat_rule === 'Hằng năm') {
@@ -381,8 +410,9 @@ export function generateDueDates(schedule: Schedule, todayInput?: Date): string[
   if (!schedule.start_date) return [];
   const baseIso = schedule.start_date;
   const projectedIso = periodProjection(baseIso);
-  const baseDate = new Date(projectedIso);
-  const rule = schedule.repeat_rule;
+  const baseDate = parseIsoToLocalDate(projectedIso);
+  if (!baseDate) return [];
+  const rule = schedule.repeat_rule || 'Không lặp';
 
   if (rule === 'Không lặp') {
     return [projectedIso];
@@ -429,11 +459,15 @@ export function getRemainingText(
     return { label: 'Hoàn thành', tag: 'done' };
   }
 
-  const todayStr = todayIso || new Date().toISOString().slice(0, 10);
-  const due = new Date(dueIso);
-  const today = new Date(todayStr);
+  const todayStr = todayIso || toLocalIsoDate();
+  const due = parseIsoToLocalDate(periodProjection(dueIso));
+  const today = parseIsoToLocalDate(todayStr);
 
-  // Time diff in integer days
+  if (!due || !today) {
+    return { label: 'Chưa xác định', tag: 'normal' };
+  }
+
+  // Time diff in integer days (both are local midnight)
   const diffTime = due.getTime() - today.getTime();
   const n = Math.round(diffTime / (1000 * 60 * 60 * 24));
 

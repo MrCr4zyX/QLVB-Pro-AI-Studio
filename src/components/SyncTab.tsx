@@ -3,6 +3,7 @@ import { showConfirm, showToast } from './AppFeedback';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { DriveBackupCard } from './sync/DriveBackupCard';
 import { DriveRestoreModal } from './sync/DriveRestoreModal';
+import { GoogleSheetsSyncCard } from './sync/GoogleSheetsSyncCard';
 import { LocalBackupSection } from './sync/LocalBackupSection';
 import {
   AppDataState,
@@ -47,9 +48,14 @@ import type { User } from 'firebase/auth';
 interface SyncTabProps {
   appState: AppDataState;
   onUpdateState: (newState: AppDataState) => void;
+  onApplyRemoteState?: (newState: AppDataState) => void;
 }
 
-export const SyncTab: React.FC<SyncTabProps> = ({ appState, onUpdateState }) => {
+export const SyncTab: React.FC<SyncTabProps> = ({
+  appState,
+  onUpdateState,
+  onApplyRemoteState,
+}) => {
   const [importStatus, setImportStatus] = useState<{
     type: 'success' | 'error' | 'info' | null;
     message: string;
@@ -93,7 +99,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({ appState, onUpdateState }) => 
   useEffect(() => {
     refreshQlvbFolderStatus();
   }, []);
+  const copiedTimerRef = useRef<number | null>(null);
   const hasAutoTriggeredPortalAuth = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
   const isApkMode = typeof window !== 'undefined' && Boolean((window as any).AndroidBridge);
   const searchParams =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -451,10 +464,38 @@ export const SyncTab: React.FC<SyncTabProps> = ({ appState, onUpdateState }) => 
     }
     const code = generateApkAuthBridgeCode();
     if (!code) return;
-    navigator.clipboard.writeText(code);
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(code);
+        copied = true;
+      }
+    } catch {
+      // Fallback below
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) {
+      setDriveStatus('Không thể tự sao chép Mã Kết Nối trên trình duyệt này. Vui lòng thử lại.');
+      return;
+    }
     setCopiedBridgeCode(true);
     setDriveStatus('✓ Đã sao chép Mã Kết Nối mới vào bộ nhớ tạm! Hãy mở App/PWA và bấm "Nhập Mã Kết Nối".');
-    setTimeout(() => setCopiedBridgeCode(false), 3500);
+    if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = window.setTimeout(() => setCopiedBridgeCode(false), 3500);
   };
 
   const handleLogoutDrive = async () => {
@@ -798,17 +839,38 @@ export const SyncTab: React.FC<SyncTabProps> = ({ appState, onUpdateState }) => 
     if (!file) return;
 
     const reader = new FileReader();
+    reader.onerror = () => {
+      setImportStatus({
+        type: 'error',
+        message: 'Không thể đọc tệp JSON này. Vui lòng kiểm tra lại quyền truy cập tệp và thử lại.',
+      });
+    };
     reader.onload = (event) => {
       try {
         const parsed = JSON.parse(event.target?.result as string);
-        if (parsed && Array.isArray(parsed.documents)) {
-          onUpdateState(parsed);
+        if (parsed && typeof parsed === 'object' && Array.isArray(parsed.documents)) {
+          const normalizedState: AppDataState = {
+            documents: parsed.documents,
+            schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
+            reports: Array.isArray(parsed.reports) ? parsed.reports : [],
+            documentTypes: Array.isArray(parsed.documentTypes)
+              ? parsed.documentTypes
+              : appState.documentTypes,
+            workFields: Array.isArray(parsed.workFields) ? parsed.workFields : appState.workFields,
+            documentFields: Array.isArray(parsed.documentFields) ? parsed.documentFields : [],
+            documentAmendments: Array.isArray(parsed.documentAmendments)
+              ? parsed.documentAmendments
+              : [],
+            resultAudits: Array.isArray(parsed.resultAudits) ? parsed.resultAudits : [],
+            changeLogs: Array.isArray(parsed.changeLogs) ? parsed.changeLogs : [],
+          };
+          onUpdateState(normalizedState);
           setImportStatus({
             type: 'success',
-            message: 'Đã khôi phục dữ liệu từ file sao lưu JSON!',
+            message: `Đã khôi phục dữ liệu từ file sao lưu JSON! (${normalizedState.documents.length} văn bản, ${normalizedState.reports.length} kỳ báo cáo)`,
           });
         } else {
-          setImportStatus({ type: 'error', message: 'Tệp JSON không đúng cấu trúc.' });
+          setImportStatus({ type: 'error', message: 'Tệp JSON không đúng cấu trúc QLVB PRO.' });
         }
       } catch (err: any) {
         setImportStatus({ type: 'error', message: `Lỗi đọc file JSON: ${err.message}` });
@@ -992,6 +1054,13 @@ export const SyncTab: React.FC<SyncTabProps> = ({ appState, onUpdateState }) => 
         onConfirm={handleConfirmRestore}
         formatDateTime={formatDateTime}
         formatFileSize={formatFileSize}
+      />
+
+      {/* Parallel 24/7 Google Sheets Auto-Sync Card */}
+      <GoogleSheetsSyncCard
+        appState={appState}
+        onApplyRemoteState={onApplyRemoteState || onUpdateState}
+        formatDateTime={formatDateTime}
       />
 
       {/* Local Excel, JSON Backup & Guide Section */}

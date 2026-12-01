@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { EnrichedReport, EnrichedDocument } from '../types';
-import { formatDocCode, displayDate } from '../utils/dateUtils';
+import { formatDocCode, displayDate, toLocalIsoDate } from '../utils/dateUtils';
 
 interface DashboardTabProps {
   documents: EnrichedDocument[];
@@ -84,7 +84,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   // Statistics calculation
   const stats = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = toLocalIsoDate();
     const totalReports = filteredReports.length;
     const completed = filteredReports.filter((r) => r.completed_date).length;
     const pending = totalReports - completed;
@@ -95,7 +95,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     );
 
     // Upcoming in 7 days
-    const sevenDaysLater = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const sevenDaysLater = toLocalIsoDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
     const upcomingList = filteredReports.filter(
       (r) => !r.completed_date && r.precision === 'day' && r.due_date >= todayStr && r.due_date <= sevenDaysLater
     );

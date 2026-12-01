@@ -499,8 +499,12 @@ export function useNotifications(reports: EnrichedReport[]) {
     if (alertReports.length === 0) return;
     if (permission !== 'granted' && !isStandaloneBridge()) return;
     const startupPushKey = 'k02_startup_statusbar_pushed';
-    if (sessionStorage.getItem(startupPushKey)) return;
-    sessionStorage.setItem(startupPushKey, 'true');
+    try {
+      if (sessionStorage.getItem(startupPushKey)) return;
+      sessionStorage.setItem(startupPushKey, 'true');
+    } catch {
+      // Ignore storage restriction in private/restricted WebView
+    }
 
     const msg =
       overdueCount > 0
@@ -541,8 +545,18 @@ export function useNotifications(reports: EnrichedReport[]) {
             ? new Date(lastBackup).getTime() >= currentMonday10AM.getTime()
             : false;
 
-        if (!backedUpThisCycle && !localStorage.getItem(weeklyPushKey)) {
-          localStorage.setItem(weeklyPushKey, 'true');
+        let alreadyPushedWeekly = false;
+        try {
+          alreadyPushedWeekly = Boolean(localStorage.getItem(weeklyPushKey));
+        } catch {
+          alreadyPushedWeekly = false;
+        }
+        if (!backedUpThisCycle && !alreadyPushedWeekly) {
+          try {
+            localStorage.setItem(weeklyPushKey, 'true');
+          } catch {
+            // Ignore storage restriction
+          }
           playAlertChime();
           void sendSystemPushNotification(
             '⚠️ CẢNH BÁO! Sao lưu dữ liệu!',
@@ -555,13 +569,25 @@ export function useNotifications(reports: EnrichedReport[]) {
       if (NATIVE) return;
       if (slot !== '09:00' && slot !== '14:00') return;
       const key = `k02_alert_slot_${currentDate}_${slot}`;
-      if (localStorage.getItem(key) || alertReports.length === 0) return;
+      let alreadyPushedSlot = false;
+      try {
+        alreadyPushedSlot = Boolean(localStorage.getItem(key));
+      } catch {
+        alreadyPushedSlot = false;
+      }
+      if (alreadyPushedSlot || alertReports.length === 0) return;
       void sendSystemPushNotification(
         '🔔 Cảnh báo hạn báo cáo',
         `Có ${alertReports.length} kỳ báo cáo cần theo dõi (${overdueCount} quá hạn).`,
         false
       ).then((sent) => {
-        if (sent) localStorage.setItem(key, 'true');
+        if (sent) {
+          try {
+            localStorage.setItem(key, 'true');
+          } catch {
+            // Ignore storage restriction
+          }
+        }
       });
     };
     check();

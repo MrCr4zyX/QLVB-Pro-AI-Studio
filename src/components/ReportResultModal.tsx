@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, RotateCcw, FileText, Calendar, Save, History } from 'lucide-react';
 import { EnrichedReport, ResultAudit } from '../types';
-import { displayDate, parseDateInput, formatDateInputMask } from '../utils/dateUtils';
+import { displayDate, parseDateInput, formatDateInputMask, toLocalIsoDate } from '../utils/dateUtils';
 import { showToast, showConfirm } from './AppFeedback';
 
 interface ReportResultModalProps {
@@ -34,7 +34,7 @@ export const ReportResultModal: React.FC<ReportResultModalProps> = ({
 
   useEffect(() => {
     if (report) {
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = toLocalIsoDate();
       setCompletedDate(displayDate(report.completed_date || todayIso));
       setResultSymbol(report.result_symbol || '');
       setResultAttachment(report.result_attachment || '');

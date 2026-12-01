@@ -12,9 +12,11 @@ import {
   EnrichedDocument,
   AppDataState,
 } from '../types';
-import { generateDueDates, getReportDisplay, searchKey } from '../utils/dateUtils';
+import { generateDueDates, getReportDisplay, toLocalIsoDate } from '../utils/dateUtils';
+import { showToast } from '../components/AppFeedback';
 
 const STORAGE_KEY = 'k02_document_manager_data_v1';
+let lastQuotaToastAt = 0;
 
 export const DEFAULT_DOCUMENT_TYPES: DocumentType[] = [
   { id: 1, name: 'Luật', active: 1 },
@@ -166,7 +168,7 @@ export function generateInitialData(): AppDataState {
       document_id: 'doc-002',
       kind: 'Sắp tới',
       // Due in 3 days from today for immediate demonstration
-      start_date: new Date(today.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      start_date: toLocalIsoDate(new Date(today.getTime() + 3 * 24 * 60 * 60 * 1000)),
       day_of_month: null,
       repeat_rule: 'Không lặp',
       precision: 'day',
@@ -226,10 +228,11 @@ export function generateInitialData(): AppDataState {
   const reports: ReportHistory[] = [];
   let reportCounter = 1;
 
+  const todayIso = toLocalIsoDate(today);
   for (const s of schedules) {
     const dates = generateDueDates(s, today);
     for (const d of dates) {
-      const isPast = d < today.toISOString().slice(0, 10);
+      const isPast = d < todayIso;
       const isCompleted = isPast && Math.random() > 0.4; // Some completed, some overdue
 
       reports.push({
@@ -247,8 +250,8 @@ export function generateInitialData(): AppDataState {
   }
 
   // Ensure there is at least one overdue report and one due today/tomorrow for testing
-  const overdueDueDate = new Date(today.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const urgentDueDate = new Date(today.getTime() + 1 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const overdueDueDate = toLocalIsoDate(new Date(today.getTime() - 2 * 24 * 60 * 60 * 1000));
+  const urgentDueDate = toLocalIsoDate(new Date(today.getTime() + 1 * 24 * 60 * 60 * 1000));
 
   reports.push({
     id: `rep-overdue-sample`,
@@ -318,6 +321,14 @@ export function saveAppData(state: AppDataState): void {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (e) {
     console.error('Failed to save to localStorage:', e);
+    const now = Date.now();
+    if (now - lastQuotaToastAt > 30000) {
+      lastQuotaToastAt = now;
+      showToast(
+        'Bộ nhớ trình duyệt đã đầy hoặc bị khóa — không thể lưu thay đổi mới. Hãy sao lưu dữ liệu ngay!',
+        'error'
+      );
+    }
   }
 }
 
@@ -325,12 +336,20 @@ export function saveAppData(state: AppDataState): void {
  * Ensures all schedules have up-to-date due dates in report_history and syncs catalog defaults
  */
 export function ensureSchedulesAndReports(state: AppDataState): AppDataState {
-  const today = new Date();
-  const existingSet = new Set(state.reports.map((r) => `${r.schedule_id}_${r.due_date}`));
-  const newReports = [...state.reports];
-  let idCounter = state.reports.length + 1;
+  const safeDocuments = Array.isArray(state.documents) ? state.documents : [];
+  const safeSchedules = Array.isArray(state.schedules) ? state.schedules : [];
+  const safeReports = Array.isArray(state.reports) ? state.reports : [];
+  const safeDocumentFields = Array.isArray(state.documentFields) ? state.documentFields : [];
+  const safeDocumentAmendments = Array.isArray(state.documentAmendments) ? state.documentAmendments : [];
+  const safeResultAudits = Array.isArray(state.resultAudits) ? state.resultAudits : [];
+  const safeChangeLogs = Array.isArray(state.changeLogs) ? state.changeLogs : [];
 
-  for (const s of state.schedules) {
+  const today = new Date();
+  const existingSet = new Set(safeReports.map((r) => `${r.schedule_id}_${r.due_date}`));
+  const newReports = [...safeReports];
+  let idCounter = safeReports.length + 1;
+
+  for (const s of safeSchedules) {
     const dates = generateDueDates(s, today);
     for (const d of dates) {
       const key = `${s.id}_${d}`;
@@ -388,9 +407,15 @@ export function ensureSchedulesAndReports(state: AppDataState): AppDataState {
 
   return {
     ...state,
+    documents: safeDocuments,
+    schedules: safeSchedules,
+    reports: newReports,
     documentTypes: sortedDocTypes,
     workFields: sortedWorkFields,
-    reports: newReports,
+    documentFields: safeDocumentFields,
+    documentAmendments: safeDocumentAmendments,
+    resultAudits: safeResultAudits,
+    changeLogs: safeChangeLogs,
   };
 }
 
@@ -444,21 +469,22 @@ export function getEnrichedDocuments(state: AppDataState): EnrichedDocument[] {
   const fieldMap = new Map<number, string>(state.workFields.map((f) => [f.id, f.name]));
   const docMap = new Map<string, Document>(state.documents.map((d) => [d.id, d]));
 
-  // Group fields by document
+  // Group fields by document (deduplicated)
   const docFieldsMap = new Map<string, string[]>();
   state.documentFields.forEach((df) => {
     const list = docFieldsMap.get(df.document_id) || [];
     const fName = fieldMap.get(df.field_id);
-    if (fName) list.push(fName);
+    if (fName && !list.includes(fName)) list.push(fName);
     docFieldsMap.set(df.document_id, list);
   });
 
-  // Group amendments by document
+  // Group amendments by document (deduplicated)
   const amendMap = new Map<string, string[]>();
   state.documentAmendments.forEach((da) => {
     const list = amendMap.get(da.document_id) || [];
     const target = docMap.get(da.amendment_id);
-    if (target) list.push(`${target.number}/${target.symbol}`);
+    const label = target ? `${target.number}/${target.symbol}` : '';
+    if (label && !list.includes(label)) list.push(label);
     amendMap.set(da.document_id, list);
   });
 

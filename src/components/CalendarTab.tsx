@@ -10,7 +10,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { EnrichedReport } from '../types';
-import { daysInMonth, displayDate } from '../utils/dateUtils';
+import { daysInMonth, displayDate, toLocalIsoDate } from '../utils/dateUtils';
 
 interface CalendarTabProps {
   reports: EnrichedReport[];
@@ -27,7 +27,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
   const [currentYear, setCurrentYear] = useState(today.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(today.getMonth() + 1); // 1-12
   const [selectedDateIso, setSelectedDateIso] = useState<string>(
-    today.toISOString().slice(0, 10)
+    toLocalIsoDate(today)
   );
 
   const prevMonth = () => {
@@ -52,7 +52,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
     const t = new Date();
     setCurrentYear(t.getFullYear());
     setCurrentMonth(t.getMonth() + 1);
-    setSelectedDateIso(t.toISOString().slice(0, 10));
+    setSelectedDateIso(toLocalIsoDate(t));
   };
 
   // Group reports by due date in this month
@@ -128,7 +128,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
     return reports.filter((r) => r.precision === 'day' && r.due_date === selectedDateIso);
   }, [reports, selectedDateIso]);
 
-  const todayIso = today.toISOString().slice(0, 10);
+  const todayIso = toLocalIsoDate(today);
 
   return (
     <div className="pb-24 pt-2 px-3 max-w-4xl mx-auto space-y-2">
