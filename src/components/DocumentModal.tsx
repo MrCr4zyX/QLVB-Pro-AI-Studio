@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { X, Calendar, Save, FolderOpen, FileText, Folder, Camera, ImagePlus, Loader2, Sparkles, WifiOff } from 'lucide-react';
+import { X, Calendar, Save, FolderOpen, FileText, Folder, Camera, ImagePlus, Loader2, Sparkles, WifiOff, Eye } from 'lucide-react';
 import {
   Document,
   Schedule,
@@ -46,6 +46,7 @@ interface DocumentModalProps {
   initialScanFile?: File | null;
   autoOpenCamera?: boolean;
   onConsumeInitialScan?: () => void;
+  readOnly?: boolean;
 }
 
 
@@ -62,6 +63,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   initialScanFile = null,
   autoOpenCamera = false,
   onConsumeInitialScan,
+  readOnly = false,
 }) => {
   const [issued, setIssued] = useState('');
   const [number, setNumber] = useState('');
@@ -479,7 +481,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
 
   // Support Ctrl+V image paste while modal is open
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || readOnly) return;
     const handlePaste = (e: ClipboardEvent) => {
       if (scanLoading) return;
       const items = e.clipboardData?.items;
@@ -497,7 +499,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
     };
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [isOpen, scanLoading, handleScanFile]);
+  }, [isOpen, readOnly, scanLoading, handleScanFile]);
 
   const handleOpenCamera = async () => {
     setScanMenuOpen(false);
@@ -586,12 +588,14 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   if (!isOpen) return null;
 
   const toggleFieldSelection = (fieldId: number) => {
+    if (readOnly) return;
     setSelectedFields((prev) =>
       prev.includes(fieldId) ? prev.filter((id) => id !== fieldId) : [...prev, fieldId]
     );
   };
 
   const addPeriodicSchedule = () => {
+    if (readOnly) return;
     let nextIndex = 2;
     while (scheduleItems.some((item) => item.kind === `Định kỳ ${nextIndex}`)) {
       nextIndex++;
@@ -604,10 +608,12 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   };
 
   const removePeriodicSchedule = (kindToRemove: string) => {
+    if (readOnly) return;
     setScheduleItems((prev) => prev.filter((item) => item.kind !== kindToRemove));
   };
 
   const updateScheduleItem = (index: number, patch: Partial<ScheduleItem>) => {
+    if (readOnly) return;
     setScheduleItems((prev) => {
       const next = [...prev];
       next[index] = { ...next[index], ...patch };
@@ -617,6 +623,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
 
     if (!number.trim() || !symbol.trim()) {
       showToast('Vui lòng nhập Số văn bản và Ký hiệu!', 'warning');
@@ -796,43 +803,53 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
         {/* Header */}
         <div className="bg-gradient-to-r from-blue-900 to-indigo-900 px-4 py-3 flex items-center justify-between gap-2 text-white shrink-0 relative z-20">
           <div className="flex items-center gap-2 min-w-0">
-            <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
+            {readOnly ? (
+              <Eye className="w-4 h-4 text-sky-300 shrink-0" />
+            ) : (
+              <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
+            )}
             <h3 className="font-bold text-sm tracking-tight truncate">
-              {documentToEdit ? 'Chỉnh sửa văn bản' : 'Thêm văn bản mới'}
+              {readOnly
+                ? 'Chi tiết văn bản (Chỉ xem)'
+                : documentToEdit
+                ? 'Chỉnh sửa văn bản'
+                : 'Thêm văn bản mới'}
             </h3>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Hidden inputs for Mobile Native Camera & Gallery/Desktop Image Picker */}
-            <input
-              ref={cameraInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => handleScanFile(e.target.files?.[0])}
-            />
-            <input
-              ref={galleryInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => handleScanFile(e.target.files?.[0])}
-            />
+            {!readOnly && (
+              <>
+                {/* Hidden inputs for Mobile Native Camera & Gallery/Desktop Image Picker */}
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => handleScanFile(e.target.files?.[0])}
+                />
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handleScanFile(e.target.files?.[0])}
+                />
 
-            {/* Compact Scan Button with Effect right inside the modal header */}
-            <div ref={scanMenuRef} className="relative">
-              <button
-                type="button"
-                disabled={scanLoading}
-                onClick={() => setScanMenuOpen((v) => !v)}
-                title="Chụp hoặc chọn ảnh văn bản để AI tự điền form"
-                className={`scan-btn-effect inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold tracking-wide transition active:scale-95 border ${
-                  scanLoading
-                    ? 'bg-amber-500/25 border-amber-300/80 text-amber-200 cursor-wait'
-                    : 'bg-gradient-to-r from-amber-400/20 via-sky-400/20 to-amber-400/25 hover:from-amber-400/35 hover:to-sky-400/35 border-amber-300/85 text-white'
-                }`}
-              >
+                {/* Compact Scan Button with Effect right inside the modal header */}
+                <div ref={scanMenuRef} className="relative">
+                  <button
+                    type="button"
+                    disabled={scanLoading}
+                    onClick={() => setScanMenuOpen((v) => !v)}
+                    title="Chụp hoặc chọn ảnh văn bản để AI tự điền form"
+                    className={`scan-btn-effect inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold tracking-wide transition active:scale-95 border ${
+                      scanLoading
+                        ? 'bg-amber-500/25 border-amber-300/80 text-amber-200 cursor-wait'
+                        : 'bg-gradient-to-r from-amber-400/20 via-sky-400/20 to-amber-400/25 hover:from-amber-400/35 hover:to-sky-400/35 border-amber-300/85 text-white'
+                    }`}
+                  >
                 {scanLoading ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300 shrink-0" />
@@ -937,6 +954,8 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                 </div>
               )}
             </div>
+              </>
+            )}
 
             <button
               type="button"
@@ -981,12 +1000,16 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                 maxLength={10}
                 placeholder="dd/mm/yyyy"
                 value={issued}
-                onChange={(e) => setIssued((prev) => formatDateInputMask(e.target.value, prev))}
+                readOnly={readOnly}
+                onChange={(e) => {
+                  if (readOnly) return;
+                  setIssued((prev) => formatDateInputMask(e.target.value, prev));
+                }}
                 className={`w-full rounded-lg p-2 font-medium text-slate-800 transition ${
                   highlightedFields.issued
                     ? 'bg-emerald-50 border-2 border-emerald-400'
                     : 'bg-slate-50 border border-slate-300'
-                }`}
+                } ${readOnly ? 'cursor-default select-text' : ''}`}
                 required
               />
             </div>
@@ -999,12 +1022,16 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                 type="text"
                 placeholder=" "
                 value={number}
-                onChange={(e) => setNumber(e.target.value)}
+                readOnly={readOnly}
+                onChange={(e) => {
+                  if (readOnly) return;
+                  setNumber(e.target.value);
+                }}
                 className={`w-full rounded-lg p-2 font-medium text-slate-800 font-mono transition ${
                   highlightedFields.number
                     ? 'bg-emerald-50 border-2 border-emerald-400'
                     : 'bg-slate-50 border border-slate-300'
-                }`}
+                } ${readOnly ? 'cursor-default select-text' : ''}`}
                 required
               />
             </div>
@@ -1013,7 +1040,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
                 Ký hiệu *
               </label>
-              <HistoryCombo value={symbol} onChange={setSymbol} options={symbolHistory} placeholder=" " required mono />
+              <HistoryCombo value={symbol} onChange={setSymbol} options={symbolHistory} placeholder=" " required mono readOnly={readOnly} />
             </div>
 
             <div>
@@ -1022,8 +1049,9 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               </label>
               <select
                 value={securityLevel}
+                disabled={readOnly}
                 onChange={(e) => setSecurityLevel(e.target.value as SecurityLevel)}
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-medium text-slate-800"
+                className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-medium text-slate-800 disabled:opacity-100 disabled:cursor-default"
               >
                 <option value="Thường">Thường</option>
                 <option value="Mật">Mật</option>
@@ -1039,8 +1067,8 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
                 Cơ quan ký *
               </label>
-              <HistoryCombo value={agency} onChange={setAgency} options={agencyHistory} placeholder="Bộ Công an" required />
-              {scanAgencySuggestions.length > 0 && (
+              <HistoryCombo value={agency} onChange={setAgency} options={agencyHistory} placeholder="Bộ Công an" required readOnly={readOnly} />
+              {!readOnly && scanAgencySuggestions.length > 0 && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
                   <span className="text-[10px] font-semibold text-slate-500">Đề xuất:</span>
                   {scanAgencySuggestions.map((item) => {
@@ -1070,8 +1098,9 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               </label>
               <select
                 value={typeId}
+                disabled={readOnly}
                 onChange={(e) => setTypeId(Number(e.target.value))}
-                className={`w-full rounded-lg p-2 font-medium text-slate-800 transition ${
+                className={`w-full rounded-lg p-2 font-medium text-slate-800 transition disabled:opacity-100 disabled:cursor-default ${
                   highlightedFields.typeId
                     ? 'bg-emerald-50 border-2 border-emerald-400'
                     : 'bg-slate-50 border border-slate-300'
@@ -1091,8 +1120,9 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               </label>
               <select
                 value={effectStatus}
+                disabled={readOnly}
                 onChange={(e) => setEffectStatus(e.target.value as EffectStatus)}
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-medium text-slate-800"
+                className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-medium text-slate-800 disabled:opacity-100 disabled:cursor-default"
               >
                 <option value="Còn hiệu lực">Còn hiệu lực</option>
                 <option value="Hết hiệu lực">Hết hiệu lực</option>
@@ -1104,7 +1134,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
           {/* Row 3: Work Fields (chips multi-select) */}
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
-              Lĩnh vực công tác (chọn nhiều)
+              {readOnly ? 'Lĩnh vực công tác' : 'Lĩnh vực công tác (chọn nhiều)'}
             </label>
             <div
               className={`flex flex-wrap gap-1.5 p-2 rounded-xl transition ${
@@ -1119,12 +1149,15 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                   <button
                     type="button"
                     key={f.id}
+                    disabled={readOnly}
                     onClick={() => toggleFieldSelection(f.id)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-medium transition ${
                       isSelected
                         ? 'bg-blue-600 text-white shadow-xs'
+                        : readOnly
+                        ? 'bg-white/70 border border-slate-200 text-slate-400'
                         : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-100'
-                    }`}
+                    } ${readOnly ? 'cursor-default' : ''}`}
                   >
                     {isSelected ? '✓ ' : '+ '}
                     {f.name}
@@ -1141,14 +1174,18 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
             </label>
             <textarea
               rows={3}
-              placeholder="Nhập nội dung trích yếu của văn bản..."
+              placeholder={readOnly ? 'Chưa có trích yếu' : 'Nhập nội dung trích yếu của văn bản...'}
               value={summary}
-              onChange={(e) => setSummary(e.target.value)}
+              readOnly={readOnly}
+              onChange={(e) => {
+                if (readOnly) return;
+                setSummary(e.target.value);
+              }}
               className={`w-full rounded-lg p-2 font-medium text-slate-800 leading-relaxed transition ${
                 highlightedFields.summary
                   ? 'bg-emerald-50 border-2 border-emerald-400'
                   : 'bg-slate-50 border border-slate-300'
-              }`}
+              } ${readOnly ? 'cursor-default select-text' : ''}`}
               required
             />
           </div>
@@ -1161,10 +1198,16 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               </label>
               <textarea
                 rows={2}
-                placeholder="Ghi chú thêm về văn bản..."
+                placeholder={readOnly ? 'Không có ghi chú' : 'Ghi chú thêm về văn bản...'}
                 value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-medium text-slate-800"
+                readOnly={readOnly}
+                onChange={(e) => {
+                  if (readOnly) return;
+                  setNotes(e.target.value);
+                }}
+                className={`w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-medium text-slate-800 ${
+                  readOnly ? 'cursor-default select-text' : ''
+                }`}
               />
             </div>
 
@@ -1175,21 +1218,30 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                 </label>
                 <input
                   type="text"
-                  placeholder="Đường dẫn / URL hoặc chọn file..."
+                  placeholder={readOnly ? 'Không có file đính kèm' : 'Đường dẫn / URL hoặc chọn file...'}
                   value={attachment.startsWith(ATTACHMENT_PREFIX) ? (attachmentName || 'File đã lưu trong ứng dụng') : attachment}
-                  onChange={(e) => setAttachment(e.target.value)}
-                  readOnly={attachment.startsWith(ATTACHMENT_PREFIX)}
+                  onChange={(e) => {
+                    if (readOnly) return;
+                    setAttachment(e.target.value);
+                  }}
+                  readOnly={readOnly || attachment.startsWith(ATTACHMENT_PREFIX)}
                   title={attachment}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-medium text-slate-800 font-mono text-[11px]"
+                  className={`w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-medium text-slate-800 font-mono text-[11px] ${
+                    readOnly ? 'cursor-default select-text' : ''
+                  }`}
                 />
-                <input ref={attachmentInputRef} type="file" className="hidden"
-                  onChange={e => void handlePickAttachment(e.target.files?.[0])} />
-                <div className="grid grid-cols-3 gap-1.5 mt-1.5">
-                  <button type="button" disabled={attachmentBusy}
-                    onClick={() => attachmentInputRef.current?.click()}
-                    className="flex items-center justify-center gap-1 rounded-lg bg-blue-600 px-1.5 py-2 text-[11px] font-semibold text-white disabled:opacity-50">
-                    <FolderOpen size={14} /> {attachmentBusy ? 'Đang lưu...' : 'Chọn file'}
-                  </button>
+                {!readOnly && (
+                  <input ref={attachmentInputRef} type="file" className="hidden"
+                    onChange={e => void handlePickAttachment(e.target.files?.[0])} />
+                )}
+                <div className={`grid ${readOnly ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5 mt-1.5`}>
+                  {!readOnly && (
+                    <button type="button" disabled={attachmentBusy}
+                      onClick={() => attachmentInputRef.current?.click()}
+                      className="flex items-center justify-center gap-1 rounded-lg bg-blue-600 px-1.5 py-2 text-[11px] font-semibold text-white disabled:opacity-50">
+                      <FolderOpen size={14} /> {attachmentBusy ? 'Đang lưu...' : 'Chọn file'}
+                    </button>
+                  )}
                   <button type="button" disabled={!attachment || attachmentBusy}
                     onClick={() => void handleOpenAttachment()}
                     className="flex items-center justify-center gap-1 rounded-lg border border-slate-300 px-1.5 py-2 text-[11px] font-semibold text-slate-700 disabled:opacity-40">
@@ -1200,7 +1252,9 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                     <Folder size={14} /> Thư mục
                   </button>
                 </div>
-                <p className="mt-1 text-[10px] text-slate-500">File được lưu riêng trên thiết bị/trình duyệt này; không tự đồng bộ sang thiết bị khác. Nút Thư mục yêu cầu chọn thủ công trên trình duyệt hỗ trợ.</p>
+                {!readOnly && (
+                  <p className="mt-1 text-[10px] text-slate-500">File được lưu riêng trên thiết bị/trình duyệt này; không tự đồng bộ sang thiết bị khác. Nút Thư mục yêu cầu chọn thủ công trên trình duyệt hỗ trợ.</p>
+                )}
               </div>
 
               <div>
@@ -1209,10 +1263,16 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                 </label>
                 <input
                   type="text"
-                  placeholder="VD: 123/QĐ-BCA"
+                  placeholder={readOnly ? 'Không có' : 'VD: 123/QĐ-BCA'}
                   value={amendmentText}
-                  onChange={(e) => setAmendmentText(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-medium text-slate-800"
+                  readOnly={readOnly}
+                  onChange={(e) => {
+                    if (readOnly) return;
+                    setAmendmentText(e.target.value);
+                  }}
+                  className={`w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-medium text-slate-800 ${
+                    readOnly ? 'cursor-default select-text' : ''
+                  }`}
                 />
               </div>
             </div>
@@ -1224,6 +1284,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
             onAddPeriodicSchedule={addPeriodicSchedule}
             onRemovePeriodicSchedule={removePeriodicSchedule}
             onUpdateScheduleItem={updateScheduleItem}
+            readOnly={readOnly}
           />
 
           {/* Footer buttons */}
@@ -1231,17 +1292,23 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition ${
+                readOnly
+                  ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+              }`}
             >
-              Hủy
+              {readOnly ? 'Đóng' : 'Hủy'}
             </button>
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md transition flex items-center gap-1.5 active:scale-95"
-            >
-              <Save className="w-4 h-4" />
-              <span>{documentToEdit ? 'Lưu thay đổi' : 'Lưu văn bản'}</span>
-            </button>
+            {!readOnly && (
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md transition flex items-center gap-1.5 active:scale-95"
+              >
+                <Save className="w-4 h-4" />
+                <span>{documentToEdit ? 'Lưu thay đổi' : 'Lưu văn bản'}</span>
+              </button>
+            )}
           </div>
         </form>
       </div>

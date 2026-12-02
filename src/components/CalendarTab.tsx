@@ -8,6 +8,7 @@ import {
   Clock,
   AlertTriangle,
   RotateCcw,
+  Eye,
 } from 'lucide-react';
 import { EnrichedReport } from '../types';
 import { daysInMonth, displayDate, toLocalIsoDate } from '../utils/dateUtils';
@@ -16,12 +17,14 @@ interface CalendarTabProps {
   reports: EnrichedReport[];
   onOpenReportResult: (reportId: string) => void;
   onToggleReportComplete: (reportId: string) => void;
+  onViewDocumentById: (docId: string) => void;
 }
 
 export const CalendarTab: React.FC<CalendarTabProps> = ({
   reports,
   onOpenReportResult,
   onToggleReportComplete,
+  onViewDocumentById,
 }) => {
   const today = new Date();
   const [currentYear, setCurrentYear] = useState(today.getFullYear());
@@ -342,22 +345,34 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                       <FullTextPopover text={report.summary} className="text-xs text-slate-700 font-medium line-clamp-2" />
                     </div>
 
-                    <div className="flex flex-col gap-1 shrink-0">
+                    <div className="flex flex-col items-end gap-1 shrink-0">
                       <button
                         onClick={() => onToggleReportComplete(report.id)}
-                        className={`text-[11px] font-bold px-2 py-1 rounded-lg transition active:scale-95 ${
+                        className={`w-full text-[11px] font-bold px-2.5 py-1 rounded-lg transition active:scale-95 ${
                           isDone
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-emerald-600 text-white'
+                            ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                            : 'bg-emerald-600 text-white hover:bg-emerald-700'
                         }`}
                       >
                         {isDone ? 'Hoàn tác' : 'Xong'}
                       </button>
+                      {isDone && (
+                        <button
+                          onClick={() => onOpenReportResult(report.id)}
+                          className="w-full text-[10px] font-medium px-2 py-0.5 rounded bg-white border border-slate-300 text-slate-600 hover:bg-slate-50 transition"
+                        >
+                          Kết quả
+                        </button>
+                      )}
                       <button
-                        onClick={() => onOpenReportResult(report.id)}
-                        className="text-[10px] font-medium px-2 py-0.5 rounded bg-white border border-slate-300 text-slate-600 hover:bg-slate-50"
+                        type="button"
+                        onClick={() => onViewDocumentById(report.document_id)}
+                        className="w-full inline-flex items-center justify-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 transition active:scale-95"
+                        title="Xem và chỉnh sửa văn bản"
+                        aria-label="Xem và chỉnh sửa văn bản"
                       >
-                        Kết quả
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
+                        <span>Xem</span>
                       </button>
                     </div>
                   </div>

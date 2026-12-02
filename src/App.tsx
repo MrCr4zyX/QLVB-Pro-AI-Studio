@@ -85,6 +85,7 @@ export default function App() {
   // Modals state
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [docToEdit, setDocToEdit] = useState<Document | null>(null);
+  const [isDocModalReadOnly, setIsDocModalReadOnly] = useState(false);
   const [quickScanFile, setQuickScanFile] = useState<File | null>(null);
   const [quickScanAutoCamera, setQuickScanAutoCamera] = useState(false);
 
@@ -345,8 +346,9 @@ export default function App() {
   }, [appState.documentFields, docToEdit]);
 
   // Action Handlers
-  const handleOpenDocModal = (doc?: EnrichedDocument) => {
+  const handleOpenDocModal = (doc?: EnrichedDocument, readOnly = false) => {
     setDocToEdit(doc || null);
+    setIsDocModalReadOnly(readOnly);
     setQuickScanFile(null);
     setQuickScanAutoCamera(false);
     setIsDocModalOpen(true);
@@ -354,6 +356,7 @@ export default function App() {
 
   const handleQuickScanDocument = (file: File | null) => {
     setDocToEdit(null);
+    setIsDocModalReadOnly(false);
     if (file) {
       setQuickScanFile(file);
       setQuickScanAutoCamera(false);
@@ -681,6 +684,10 @@ export default function App() {
             reports={enrichedReports}
             onOpenReportResult={handleOpenReportResult}
             onToggleReportComplete={handleToggleReportComplete}
+            onViewDocumentById={(docId) => {
+              const targetDoc = enrichedDocuments.find((d) => d.id === docId);
+              if (targetDoc) handleOpenDocModal(targetDoc, false);
+            }}
           />
         )}
 
@@ -750,6 +757,7 @@ export default function App() {
             isOpen={isDocModalOpen}
             onClose={() => {
               setIsDocModalOpen(false);
+              setIsDocModalReadOnly(false);
               setQuickScanFile(null);
               setQuickScanAutoCamera(false);
             }}
@@ -762,6 +770,7 @@ export default function App() {
             workFields={appState.workFields}
             initialScanFile={quickScanFile}
             autoOpenCamera={quickScanAutoCamera}
+            readOnly={isDocModalReadOnly}
             onConsumeInitialScan={() => {
               setQuickScanFile(null);
               setQuickScanAutoCamera(false);

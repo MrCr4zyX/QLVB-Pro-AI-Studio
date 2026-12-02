@@ -9,6 +9,7 @@ export interface HistoryComboProps {
   placeholder?: string;
   required?: boolean;
   mono?: boolean;
+  readOnly?: boolean;
 }
 
 // Editable combo box: offers existing values without restricting free typing.
@@ -19,6 +20,7 @@ export const HistoryCombo: React.FC<HistoryComboProps> = ({
   placeholder,
   required,
   mono,
+  readOnly = false,
 }) => {
   const [open, setOpen] = useState(false);
   const [querying, setQuerying] = useState(false);
@@ -46,15 +48,19 @@ export const HistoryCombo: React.FC<HistoryComboProps> = ({
           value={value}
           required={required}
           placeholder={placeholder}
+          readOnly={readOnly}
           onChange={(event) => {
+            if (readOnly) return;
             onChange(event.target.value);
             setQuerying(true);
             setOpen(true);
           }}
           onFocus={() => {
+            if (readOnly) return;
             setQuerying(false);
           }}
           onKeyDown={(event) => {
+            if (readOnly) return;
             if (event.key === 'Escape') setOpen(false);
             if (event.key === 'ArrowDown') {
               event.preventDefault();
@@ -62,22 +68,24 @@ export const HistoryCombo: React.FC<HistoryComboProps> = ({
               setOpen(true);
             }
           }}
-          className={`min-w-0 w-full bg-transparent p-2 text-slate-800 font-medium outline-none ${mono ? 'font-mono' : ''}`}
+          className={`min-w-0 w-full bg-transparent p-2 text-slate-800 font-medium outline-none ${mono ? 'font-mono' : ''} ${readOnly ? 'cursor-default select-text' : ''}`}
         />
-        <button
-          type="button"
-          aria-label="Xem lịch sử đã nhập"
-          aria-expanded={open}
-          onClick={() => {
-            setQuerying(false);
-            setOpen((v) => !v);
-          }}
-          className="shrink-0 px-2 border-l border-slate-200 text-slate-600 hover:bg-slate-100 rounded-r-lg"
-        >
-          <ChevronDown className="w-4 h-4" />
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            aria-label="Xem lịch sử đã nhập"
+            aria-expanded={open}
+            onClick={() => {
+              setQuerying(false);
+              setOpen((v) => !v);
+            }}
+            className="shrink-0 px-2 border-l border-slate-200 text-slate-600 hover:bg-slate-100 rounded-r-lg"
+          >
+            <ChevronDown className="w-4 h-4" />
+          </button>
+        )}
       </div>
-      {open && (
+      {!readOnly && open && (
         <div className="absolute left-0 right-0 top-full mt-1 z-[100] max-h-48 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white shadow-xl">
           {matches.length ? (
             matches.map((item) => (

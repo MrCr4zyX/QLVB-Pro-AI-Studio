@@ -15,6 +15,7 @@ interface ScheduleEditorSectionProps {
   onAddPeriodicSchedule: () => void;
   onRemovePeriodicSchedule: (kind: string) => void;
   onUpdateScheduleItem: (index: number, patch: Partial<ScheduleFormItem>) => void;
+  readOnly?: boolean;
 }
 
 export const ScheduleEditorSection: React.FC<ScheduleEditorSectionProps> = ({
@@ -22,6 +23,7 @@ export const ScheduleEditorSection: React.FC<ScheduleEditorSectionProps> = ({
   onAddPeriodicSchedule,
   onRemovePeriodicSchedule,
   onUpdateScheduleItem,
+  readOnly = false,
 }) => {
   return (
     <div className="pt-2 border-t border-slate-200 space-y-2.5">
@@ -29,14 +31,16 @@ export const ScheduleEditorSection: React.FC<ScheduleEditorSectionProps> = ({
         <h4 className="text-xs font-black text-red-600 tracking-wider uppercase">
           THỜI HẠN BÁO CÁO
         </h4>
-        <button
-          type="button"
-          onClick={onAddPeriodicSchedule}
-          className="text-[11px] font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded-lg border border-blue-200 flex items-center gap-1 hover:bg-blue-100"
-        >
-          <Plus className="w-3 h-3" />
-          <span>Thêm định kỳ</span>
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={onAddPeriodicSchedule}
+            className="text-[11px] font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded-lg border border-blue-200 flex items-center gap-1 hover:bg-blue-100"
+          >
+            <Plus className="w-3 h-3" />
+            <span>Thêm định kỳ</span>
+          </button>
+        )}
       </div>
 
       <div className="space-y-2">
@@ -48,12 +52,20 @@ export const ScheduleEditorSection: React.FC<ScheduleEditorSectionProps> = ({
             }`}
           >
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-800 min-w-[90px]">
+              <label
+                className={`flex items-center gap-2 font-bold text-slate-800 min-w-[90px] ${
+                  readOnly ? 'cursor-default' : 'cursor-pointer'
+                }`}
+              >
                 <input
                   type="checkbox"
                   checked={item.enabled}
-                  onChange={(e) => onUpdateScheduleItem(idx, { enabled: e.target.checked })}
-                  className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                  disabled={readOnly}
+                  onChange={(e) => {
+                    if (readOnly) return;
+                    onUpdateScheduleItem(idx, { enabled: e.target.checked });
+                  }}
+                  className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 disabled:opacity-80"
                 />
                 <span>{item.kind}</span>
               </label>
@@ -62,6 +74,7 @@ export const ScheduleEditorSection: React.FC<ScheduleEditorSectionProps> = ({
                 <div className="flex items-center gap-2 flex-1 justify-end flex-wrap">
                   <input
                     type="text"
+                    readOnly={readOnly}
                     inputMode={item.kind === 'Sắp tới' ? 'numeric' : undefined}
                     maxLength={
                       item.kind === 'Sắp tới' || item.kind === 'Sơ kết' || item.kind === 'Tổng kết'
@@ -78,7 +91,8 @@ export const ScheduleEditorSection: React.FC<ScheduleEditorSectionProps> = ({
                         : 'dd/mm/yyyy, dd/mm hoặc yyyy'
                     }
                     value={item.dateInput}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      if (readOnly) return;
                       onUpdateScheduleItem(idx, {
                         dateInput:
                           item.kind === 'Sắp tới'
@@ -86,16 +100,19 @@ export const ScheduleEditorSection: React.FC<ScheduleEditorSectionProps> = ({
                             : item.kind === 'Sơ kết' || item.kind === 'Tổng kết'
                             ? formatFlexibleDateInputMask(e.target.value, item.dateInput)
                             : e.target.value,
-                      })
-                    }
-                    className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-800 font-medium text-xs min-w-[110px]"
+                      });
+                    }}
+                    className={`bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-800 font-medium text-xs min-w-[110px] ${
+                      readOnly ? 'cursor-default select-text' : ''
+                    }`}
                   />
 
                   {item.kind.startsWith('Định kỳ') ? (
                     <select
                       value={item.repeatRule}
+                      disabled={readOnly}
                       onChange={(e) => onUpdateScheduleItem(idx, { repeatRule: e.target.value })}
-                      className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-700 font-medium text-xs"
+                      className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-700 font-medium text-xs disabled:opacity-100 disabled:cursor-default"
                     >
                       <option value="Hằng tháng">Hằng tháng</option>
                       <option value="Hằng quý">Hằng quý</option>
@@ -104,8 +121,9 @@ export const ScheduleEditorSection: React.FC<ScheduleEditorSectionProps> = ({
                   ) : (
                     <select
                       value={item.repeatRule}
+                      disabled={readOnly}
                       onChange={(e) => onUpdateScheduleItem(idx, { repeatRule: e.target.value })}
-                      className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-700 font-medium text-xs"
+                      className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-700 font-medium text-xs disabled:opacity-100 disabled:cursor-default"
                     >
                       <option value="Không lặp">Không lặp</option>
                       <option value="Hằng năm">Hằng năm</option>
@@ -119,7 +137,7 @@ export const ScheduleEditorSection: React.FC<ScheduleEditorSectionProps> = ({
                     </span>
                   )}
 
-                  {item.kind.startsWith('Định kỳ') && item.kind !== 'Định kỳ' && (
+                  {!readOnly && item.kind.startsWith('Định kỳ') && item.kind !== 'Định kỳ' && (
                     <button
                       type="button"
                       onClick={() => onRemovePeriodicSchedule(item.kind)}

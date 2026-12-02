@@ -497,12 +497,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       >
                         Hoàn thành
                       </button>
-                      <button
-                        onClick={() => onOpenReportResult(item.id)}
-                        className="w-full text-[10px] font-medium px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition whitespace-nowrap"
-                      >
-                        Kết quả...
-                      </button>
+                      {Boolean(item.completed_date) && (
+                        <button
+                          onClick={() => onOpenReportResult(item.id)}
+                          className="w-full text-[10px] font-medium px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition whitespace-nowrap"
+                        >
+                          Kết quả...
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           const targetDoc = documents.find((d) => d.id === item.document_id);

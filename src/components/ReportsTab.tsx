@@ -269,12 +269,14 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                       )}
                     </button>
 
-                    <button
-                      onClick={() => onOpenReportResult(report.id)}
-                      className="w-full text-[10px] font-semibold px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition"
-                    >
-                      Kết quả...
-                    </button>
+                    {isDone && (
+                      <button
+                        onClick={() => onOpenReportResult(report.id)}
+                        className="w-full text-[10px] font-semibold px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition"
+                      >
+                        Kết quả...
+                      </button>
+                    )}
 
                     <button
                       onClick={() => onEditDocumentById(report.document_id)}
