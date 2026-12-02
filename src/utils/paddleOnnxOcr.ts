@@ -195,7 +195,7 @@ async function getOrInitPaddleRuntime(
     }
 
     checkAborted(options?.signal);
-    options?.onProgress?.('Đang nạp mạng nơ-ron PaddleOCR ONNX...');
+    options?.onProgress?.('Đang khởi động lõi OCR Kép...');
 
     const sessionOpts: OrtNamespace.InferenceSession.SessionOptions = {
       executionProviders: ['wasm'],

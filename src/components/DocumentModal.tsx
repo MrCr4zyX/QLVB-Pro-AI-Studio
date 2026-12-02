@@ -864,8 +864,8 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                     </div>
                     <p className="text-[10px] text-slate-500 leading-snug px-0.5">
                       {scanMode === 'auto'
-                        ? 'Ưu tiên Gemini AI khi có mạng, tự chuyển OCR Lai (PaddleOCR ONNX + Tesseract) khi offline. Hỗ trợ Ctrl+V.'
-                        : 'Chạy OCR Lai (PaddleOCR ONNX + Tesseract) ngay trên thiết bị, không gửi ảnh ra mạng (lần đầu tải & lưu offline).'}
+                        ? 'Ưu tiên Gemini AI khi có mạng, tự chuyển OCR Kép (PaddleOCR ONNX + Tesseract) khi offline. Hỗ trợ Ctrl+V.'
+                        : 'Chạy OCR Kép (PaddleOCR ONNX + Tesseract) ngay trên thiết bị, không gửi ảnh ra mạng (lần đầu tải & lưu offline).'}
                     </p>
                   </div>
                 </div>

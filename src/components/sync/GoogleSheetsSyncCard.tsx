@@ -189,7 +189,7 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
       playSuccessChime();
       setStatusBanner({
         type: 'success',
-        text: `${res.message}. Bạn có thể bấm "Tải từ Sheet về" rồi bật Tự động đồng bộ.`,
+        text: `${res.message}. Bạn có thể bấm "Tải về từ Sheet" rồi bật Tự động đồng bộ.`,
       });
       setShowGuide(false);
     } else {
@@ -272,10 +272,10 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
     // Safety guard 1: confirm before pushing 0 documents
     if (appState.documents.length === 0) {
       const confirmedEmpty = await showConfirm({
-        title: 'Xác nhận đẩy dữ liệu trống?',
+        title: 'Xác nhận đồng bộ dữ liệu trống?',
         message:
-          'Trên máy hiện có 0 văn bản. Nếu tiếp tục đẩy lên Google Sheet đang khớp phiên bản, dữ liệu trên Sheet có thể bị cập nhật về trống. Bạn có chắc chắn muốn tiếp tục?',
-        confirmText: 'Vẫn đẩy lên',
+          'Trên máy hiện có 0 văn bản. Nếu tiếp tục đồng bộ lên Google Sheet đang khớp phiên bản, dữ liệu trên Sheet có thể bị cập nhật về trống. Bạn có chắc chắn muốn tiếp tục?',
+        confirmText: 'Vẫn đồng bộ lên',
         cancelText: 'Hủy',
         danger: true,
       });
@@ -290,8 +290,8 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
       if (ping.ok && (ping.revision || 0) > 0) {
         const pullInstead = await showConfirm({
           title: 'Google Sheet đã có dữ liệu thật!',
-          message: `Google Sheet hiện đang có Phiên bản #${ping.revision}, còn máy này mới chỉ có 5 văn bản mẫu. Nếu đẩy lên, 5 văn bản mẫu sẽ bị trộn chung vào Sheet. Bạn có muốn Tải dữ liệu từ Sheet về (thay cho dữ liệu mẫu) ngay không?`,
-          confirmText: 'Tải từ Sheet về ngay',
+          message: `Google Sheet hiện đang có Phiên bản #${ping.revision}, còn máy này mới chỉ có 5 văn bản mẫu. Nếu đồng bộ lên, 5 văn bản mẫu sẽ bị trộn chung vào Sheet. Bạn có muốn Tải về từ Sheet (thay cho dữ liệu mẫu) ngay không?`,
+          confirmText: 'Tải về từ Sheet ngay',
           cancelText: 'Hủy thao tác',
         });
         if (pullInstead) {
@@ -314,7 +314,7 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
     }
 
     setBusyAction('push');
-    setStatusBanner({ type: 'info', text: 'Đang đẩy 9 bảng dữ liệu lên Google Sheets...' });
+    setStatusBanner({ type: 'info', text: 'Đang đồng bộ 9 bảng dữ liệu lên Google Sheets...' });
     const res = await pushStateToGoogleSheet(appState, {
       configOverride: { webAppUrl: urlInput.trim(), secret: secretInput.trim() },
     });
@@ -396,7 +396,7 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
           )}
           <span className="text-slate-700 font-medium truncate">
             {config.pendingSync
-              ? 'Đang có thay đổi chờ đẩy lên Sheet (tự chạy khi có mạng)'
+              ? 'Đang có thay đổi chờ đồng bộ lên Sheet (tự chạy khi có mạng)'
               : config.lastSyncedAt
               ? `Đồng bộ gần nhất: ${formatDateTime(config.lastSyncedAt)} • Phiên bản #${config.lastSyncedRevision}`
               : 'Chưa kết nối Google Sheet tự động'}
@@ -592,7 +592,7 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
           className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white shadow-xs transition disabled:opacity-45"
         >
           <Upload className={`w-4 h-4 ${busyAction === 'push' ? 'animate-bounce' : ''}`} />
-          <span>{busyAction === 'push' ? 'Đang đẩy...' : 'Đẩy lên Sheet ngay'}</span>
+          <span>{busyAction === 'push' ? 'Đang tải lên...' : 'Đồng bộ lên Sheet'}</span>
         </button>
 
         <button
@@ -602,7 +602,7 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
           className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-white hover:bg-slate-50 border border-blue-200 text-xs font-bold text-blue-700 transition disabled:opacity-45"
         >
           <Download className={`w-4 h-4 ${busyAction === 'pull' ? 'animate-bounce' : ''}`} />
-          <span>{busyAction === 'pull' ? 'Đang tải...' : 'Tải từ Sheet về'}</span>
+          <span>{busyAction === 'pull' ? 'Đang tải về...' : 'Tải về từ Sheet'}</span>
         </button>
       </div>
 
@@ -616,7 +616,7 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
             className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 mt-0.5 shrink-0"
           />
           <span className="leading-snug">
-            Khi tải từ Sheet về: Ghi đè toàn bộ (mặc định sẽ Gộp thông minh giữ dữ liệu mới nhất)
+            Khi tải về từ Sheet: Ghi đè toàn bộ (mặc định sẽ Gộp thông minh giữ dữ liệu mới nhất)
           </span>
         </label>
       </div>

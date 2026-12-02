@@ -22,7 +22,7 @@ function getEngineBadgeLabel(
   detail?: ScanEngineDetail | null
 ): string {
   if (engine !== 'offline') return 'AI trực tuyến (Gemini)';
-  if (detail === 'paddle-tesseract') return 'OCR Lai (PaddleOCR + Tesseract)';
+  if (detail === 'paddle-tesseract') return 'OCR Kép (PaddleOCR + Tesseract)';
   if (detail === 'paddle-onnx') return 'PaddleOCR ONNX';
   if (detail === 'tesseract') return 'OCR máy (Tesseract)';
   return 'OCR trên máy';
@@ -59,7 +59,7 @@ export const DocumentScanFeedback: React.FC<DocumentScanFeedbackProps> = ({
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
               <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <span>{scanMode === 'offline' ? 'Đang quét OCR Lai trên máy...' : 'Đang nhận diện văn bản...'}</span>
+              <span>{scanMode === 'offline' ? 'Đang quét OCR Kép trên máy...' : 'Đang nhận diện văn bản...'}</span>
             </div>
             <p className="text-[11px] text-indigo-700/90 truncate">
               {scanStatusText}

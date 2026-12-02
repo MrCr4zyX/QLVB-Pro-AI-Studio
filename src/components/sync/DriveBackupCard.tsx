@@ -330,7 +330,7 @@ export const DriveBackupCard: React.FC<DriveBackupCardProps> = ({
             className="flex-1 min-w-[220px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition active:scale-95 disabled:opacity-50"
           >
             <Upload className="w-4 h-4" />
-            <span>{isUploadingDrive ? 'Đang sao lưu lên Drive...' : 'Sao lưu ngay lên Google Drive (Backup_QLVB_Pro)'}</span>
+            <span>{isUploadingDrive ? 'Đang sao lưu lên Drive...' : 'Sao lưu lên Google Drive'}</span>
           </button>
 
           {user && (
@@ -341,7 +341,7 @@ export const DriveBackupCard: React.FC<DriveBackupCardProps> = ({
               title="Làm mới danh sách tệp sao lưu trên Drive"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoadingBackups ? 'animate-spin text-blue-600' : ''}`} />
-              <span>Quét lại Drive</span>
+              <span>Làm mới danh sách</span>
             </button>
           )}
         </div>
@@ -380,7 +380,7 @@ export const DriveBackupCard: React.FC<DriveBackupCardProps> = ({
           <div className="p-4 bg-white rounded-2xl border border-slate-200 text-center text-xs text-slate-500 space-y-1">
             <p className="font-medium text-slate-700">Chưa có bản sao lưu nào trong thư mục Backup_QLVB_Pro.</p>
             <p className="text-[11px]">
-              Bấm nút <strong>"Sao lưu ngay lên Google Drive"</strong> hoặc bấm <strong>"Đồng bộ đa thiết bị"</strong> để cấp quyền quét tệp từ máy khác.
+              Bấm nút <strong>"Sao lưu lên Google Drive"</strong> hoặc bấm <strong>"Đồng bộ đa thiết bị"</strong> để cấp quyền quét tệp từ máy khác.
             </p>
           </div>
         ) : (

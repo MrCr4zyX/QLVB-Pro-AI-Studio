@@ -288,7 +288,7 @@ export const InstallApkModal: React.FC<InstallApkModalProps> = ({ isOpen, onClos
               </span>
             </div>
             <p className="text-[11px] text-blue-900/80 leading-relaxed">
-              Mở trang web này bằng Chrome/Samsung Internet trên điện thoại, bấm menu <strong>3 dấu chấm (⋮)</strong> $\rightarrow$ Chọn <strong>"Cài đặt ứng dụng"</strong> để điện thoại tự tạo app K02.
+              Mở trang web này bằng Chrome/Samsung Internet trên điện thoại, bấm menu <strong>3 dấu chấm (⋮)</strong> → Chọn <strong>"Cài đặt ứng dụng"</strong> để điện thoại tạo ứng dụng QLVB PRO.
             </p>
 
             {isInstallable && (

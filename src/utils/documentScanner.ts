@@ -1027,7 +1027,7 @@ async function scanWithHybridOfflineOcr(
     const usingPaddleCrops = Boolean(
       paddleResult && (paddleResult.leftStripDataUrl || paddleResult.rightStripDataUrl)
     );
-    const prefixLabel = usingPaddleCrops ? 'OCR Lai (Tesseract + Paddle)' : 'OCR máy (Tesseract)';
+    const prefixLabel = usingPaddleCrops ? 'OCR Kép (PaddleOCR + Tesseract)' : 'OCR máy (Tesseract)';
 
     let currentPhaseLabel = `${prefixLabel} [1/3]: Đọc Cơ quan, Số VB & Trích yếu`;
     const worker = await createWorker('vie', 1, {
