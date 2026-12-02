@@ -73,7 +73,7 @@
 
 ## Đóng gói Android APK tự động (GitHub Actions)
 
-Workflow `.github/workflows/build-apk.yml` hỗ trợ đóng gói APK bản phát hành tối ưu dung lượng trực tiếp trên GitHub:
+Workflow `.github/workflows/build-qlvb-apk.yml` hỗ trợ đóng gói APK bản phát hành tối ưu dung lượng trực tiếp trên GitHub:
 
 - **Cách chạy:** Vào tab **Actions → Build QLVB Mobile APK → Run workflow** (có thể để trống `custom_version` để tự tăng phiên bản, hoặc nhập tay khi cần).
 - **Tự động tăng phiên bản:** Quét GitHub Releases/Tags hiện có và tự tăng tuần tự (`20.3 → 20.4 → ... → 20.9 → 21.1`), đồng thời phát hành file `QLVB-PRO-v<version>.apk` lên **GitHub Releases**.
@@ -90,7 +90,7 @@ Workflow `.github/workflows/build-apk.yml` hỗ trợ đóng gói APK bản phá
 ## Cấu trúc thư mục chính
 
 ```text
-├── .github/workflows/build-apk.yml   # Workflow tự động build, ký & phát hành APK
+├── .github/workflows/build-qlvb-apk.yml # Workflow tự động build, ký & phát hành APK
 ├── api/scan-document.ts              # Serverless API trích xuất thông tin ảnh văn bản
 ├── server.ts                         # Express + Vite server & cổng xác thực Drive
 ├── capacitor.config.json             # Cấu hình Capacitor Android
