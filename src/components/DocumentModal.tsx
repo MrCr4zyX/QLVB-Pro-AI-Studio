@@ -19,6 +19,7 @@ import {
 } from '../utils/dateUtils';
 import { ATTACHMENT_PREFIX, getAttachment, saveAttachment, openAttachment, chooseAttachmentFolder } from '../services/attachmentService';
 import { prepareImageForScan, scanDocumentImage, ScanMode, ScanEngine, ScanEngineDetail } from '../utils/documentScanner';
+import { learnFromUserCorrections, type OcrLearningSnapshot } from '../utils/ocrCorrectionMemory';
 import { showToast } from './AppFeedback';
 import { HistoryCombo } from './document-modal/HistoryCombo';
 import { DocumentScanFeedback } from './document-modal/DocumentScanFeedback';
@@ -106,6 +107,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   const videoRef = useRef<HTMLVideoElement>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const webcamActiveRef = useRef(false);
+  const lastScanSnapshotRef = useRef<OcrLearningSnapshot | null>(null);
 
   useEffect(() => {
     if (documentToEdit) {
@@ -266,6 +268,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
       setScanFallbackNotice(null);
       setScanAgencySuggestions([]);
       setHighlightedFields({});
+      lastScanSnapshotRef.current = null;
       if (highlightTimerRef.current) {
         window.clearTimeout(highlightTimerRef.current);
         highlightTimerRef.current = null;
@@ -425,6 +428,10 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
           setScanEngineUsed(result.engine);
           setScanEngineDetail(result.engineDetail || null);
           setScanFallbackNotice(result.fallbackNotice || null);
+          lastScanSnapshotRef.current = {
+            agency: result.agency || '',
+            summary: result.summary || '',
+          };
           setScanSuccessMsg(
             `Đã tự điền: ${filledLabels.join(', ')}. Vui lòng kiểm tra lại trước khi lưu.`
           );
@@ -729,13 +736,29 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
       return;
     }
 
-    // Save directly
+    // Save directly & learn any user fixes to agency/summary (never number/symbol/issued)
+    const learnedCount = learnFromUserCorrections(lastScanSnapshotRef.current, {
+      agency: payload.docData.agency,
+      summary: payload.docData.summary,
+    });
+    lastScanSnapshotRef.current = null;
+    if (learnedCount > 0) {
+      showToast(`Đã ghi nhớ ${learnedCount} cặp sửa lỗi chữ cho các lần quét sau.`, 'info');
+    }
     onSave(payload.docData, payload.schedules, payload.selectedFieldIds);
     onClose();
   };
 
   const confirmDuplicateSave = () => {
     if (pendingSavePayload) {
+      const learnedCount = learnFromUserCorrections(lastScanSnapshotRef.current, {
+        agency: pendingSavePayload.docData.agency || '',
+        summary: pendingSavePayload.docData.summary || '',
+      });
+      lastScanSnapshotRef.current = null;
+      if (learnedCount > 0) {
+        showToast(`Đã ghi nhớ ${learnedCount} cặp sửa lỗi chữ cho các lần quét sau.`, 'info');
+      }
       onSave(
         pendingSavePayload.docData,
         pendingSavePayload.schedules,

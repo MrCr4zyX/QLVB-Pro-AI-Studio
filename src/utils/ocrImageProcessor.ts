@@ -395,6 +395,169 @@ export function cropCanvasWithPadding(
 }
 
 /**
+ * Produces a 2.2x upscaled, integral-image Sauvola locally-adapted crop of a specific
+ * bounding box for high-precision Re-OCR of suspicious/low-confidence lines.
+ * Preserves soft anti-aliased stroke edges so stacked Vietnamese diacritics stay crisp.
+ */
+export function buildSauvolaUpscaledCrop(
+  source: HTMLCanvasElement,
+  box: CropBox,
+  scale = 2.2
+): string {
+  const padY = Math.max(8, Math.round(box.h * 0.24));
+  const padX = Math.max(10, Math.round(box.h * 0.28));
+  const sx = Math.max(0, Math.floor(box.x - padX));
+  const sy = Math.max(0, Math.floor(box.y - padY));
+  const sw = Math.max(8, Math.min(source.width - sx, Math.ceil(box.w + padX * 2)));
+  const sh = Math.max(8, Math.min(source.height - sy, Math.ceil(box.h + padY * 2)));
+
+  // Cap upscaled dimensions so Re-OCR stays fast (< 0.4s) even on wide title blocks
+  const effectiveScale = Math.min(scale, 1800 / Math.max(1, sw), 640 / Math.max(1, sh));
+  const dstW = Math.max(32, Math.round(sw * Math.max(1, effectiveScale)));
+  const dstH = Math.max(24, Math.round(sh * Math.max(1, effectiveScale)));
+  const outerPad = 24;
+
+  const work = createCanvas(dstW, dstH);
+  const wCtx = work.getContext('2d', { willReadFrequently: true });
+  if (!wCtx) {
+    return cropCanvasWithPadding(source, box, outerPad).toDataURL('image/png');
+  }
+  wCtx.imageSmoothingEnabled = true;
+  wCtx.imageSmoothingQuality = 'high';
+  wCtx.fillStyle = '#ffffff';
+  wCtx.fillRect(0, 0, dstW, dstH);
+  wCtx.drawImage(source, sx, sy, sw, sh, 0, 0, dstW, dstH);
+
+  const imgData = wCtx.getImageData(0, 0, dstW, dstH);
+  const data = imgData.data;
+  const n = dstW * dstH;
+  const gray = new Uint8Array(n);
+  for (let i = 0, p = 0; p < n; p++, i += 4) {
+    gray[p] = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) | 0;
+  }
+
+  // Gentle unsharp pass first to rescue thin diacritic dots/hooks
+  const sharp = applyGentleSharpenGray(gray, dstW, dstH, 0.7);
+
+  // Integral image & squared integral image for O(1) local mean/std Sauvola window
+  const stride = dstW + 1;
+  const integ = new Float64Array(stride * (dstH + 1));
+  const integSq = new Float64Array(stride * (dstH + 1));
+
+  for (let y = 1; y <= dstH; y++) {
+    let rowSum = 0;
+    let rowSqSum = 0;
+    const srcRow = (y - 1) * dstW;
+    const dstRow = y * stride;
+    const prevRow = (y - 1) * stride;
+    for (let x = 1; x <= dstW; x++) {
+      const v = sharp[srcRow + (x - 1)];
+      rowSum += v;
+      rowSqSum += v * v;
+      integ[dstRow + x] = integ[prevRow + x] + rowSum;
+      integSq[dstRow + x] = integSq[prevRow + x] + rowSqSum;
+    }
+  }
+
+  const radius = Math.max(8, Math.min(24, Math.round(dstH * 0.22)));
+  const k = 0.22;
+  const R = 128;
+
+  for (let y = 0; y < dstH; y++) {
+    const y1 = Math.max(0, y - radius);
+    const y2 = Math.min(dstH, y + radius + 1);
+    const r1 = y1 * stride;
+    const r2 = y2 * stride;
+    for (let x = 0; x < dstW; x++) {
+      const x1 = Math.max(0, x - radius);
+      const x2 = Math.min(dstW, x + radius + 1);
+      const area = (x2 - x1) * (y2 - y1);
+      const sum = integ[r2 + x2] - integ[r1 + x2] - integ[r2 + x1] + integ[r1 + x1];
+      const sqSum = integSq[r2 + x2] - integSq[r1 + x2] - integSq[r2 + x1] + integSq[r1 + x1];
+      const mean = sum / area;
+      const variance = Math.max(0, sqSum / area - mean * mean);
+      const std = Math.sqrt(variance);
+
+      // Soft Sauvola threshold (keeps clean grayscale transition around stroke edges)
+      const thresh = mean * (1 + k * (std / R - 1));
+      const v = sharp[y * dstW + x];
+      let outVal: number;
+      if (v >= thresh + 14) {
+        outVal = 255;
+      } else if (v <= thresh - 18) {
+        outVal = 0;
+      } else {
+        outVal = Math.round(((v - (thresh - 18)) / 32) * 255);
+      }
+
+      const idx = (y * dstW + x) * 4;
+      data[idx] = outVal;
+      data[idx + 1] = outVal;
+      data[idx + 2] = outVal;
+      data[idx + 3] = 255;
+    }
+  }
+  wCtx.putImageData(imgData, 0, 0);
+
+  const padded = createCanvas(dstW + outerPad * 2, dstH + outerPad * 2);
+  const pCtx = padded.getContext('2d');
+  if (!pCtx) return work.toDataURL('image/png');
+  pCtx.fillStyle = '#ffffff';
+  pCtx.fillRect(0, 0, padded.width, padded.height);
+  pCtx.drawImage(work, outerPad, outerPad);
+  return padded.toDataURL('image/png');
+}
+
+/**
+ * Estimates header height ratio adaptively by counting horizontal text bands so
+ * close-up photos of the top of an A4 page are never prematurely sliced at 46%.
+ */
+function estimateAdaptiveHeaderHeightRatio(ocrCanvas: HTMLCanvasElement): number {
+  const w = ocrCanvas.width;
+  const h = ocrCanvas.height;
+  const aspect = w / Math.max(1, h);
+  const baseRatio = aspect > 2.2 ? 1.0 : aspect >= 1.1 ? 0.58 : 0.48;
+
+  const ctx = ocrCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx || aspect > 2.2) return baseRatio;
+
+  const { data } = ctx.getImageData(0, 0, w, h);
+  let inBand = false;
+  let bandCount = 0;
+  let bandHeightSum = 0;
+  let curBandStart = 0;
+
+  for (let y = 0; y < h; y += 2) {
+    let dark = 0;
+    for (let x = Math.floor(w * 0.05); x < Math.floor(w * 0.95); x += 4) {
+      if (data[(y * w + x) * 4] < 165) dark++;
+    }
+    const hasInk = dark >= 5;
+    if (hasInk && !inBand) {
+      inBand = true;
+      curBandStart = y;
+    } else if (!hasInk && inBand) {
+      inBand = false;
+      const bh = y - curBandStart;
+      if (bh >= 8 && bh <= h * 0.14) {
+        bandCount++;
+        bandHeightSum += bh;
+      }
+    }
+  }
+
+  // Close-up photo of A4 header typically shows only 4..12 relatively tall lines across the whole image
+  if (bandCount >= 3 && bandCount <= 12) {
+    const avgBandRatio = bandHeightSum / Math.max(1, bandCount) / h;
+    if (avgBandRatio >= 0.032) {
+      return Math.min(0.92, Math.max(baseRatio, 0.78));
+    }
+  }
+
+  return baseRatio;
+}
+
+/**
  * Full upgraded preprocessing pipeline for offline OCR (PaddleOCR ONNX + Tesseract.js).
  */
 export async function preprocessDocumentImage(previewUrl: string): Promise<ProcessedDocumentImages> {
@@ -591,9 +754,8 @@ export async function preprocessDocumentImage(previewUrl: string): Promise<Proce
 
   const fullUrl = ocrCanvas.toDataURL('image/png');
 
-  // Step 4: Smart header height & vertical column gutter split
-  const aspect = w / Math.max(1, h);
-  const headerHeightRatio = aspect > 2.2 ? 1.0 : aspect >= 1.1 ? 0.56 : 0.46;
+  // Step 4: Close-up-aware header height & vertical column gutter split
+  const headerHeightRatio = estimateAdaptiveHeaderHeightRatio(ocrCanvas);
   const headerHeightPx = Math.round(h * headerHeightRatio);
   const columnSplitRatio = detectHeaderColumnSplit(ocrCanvas, headerHeightPx);
 

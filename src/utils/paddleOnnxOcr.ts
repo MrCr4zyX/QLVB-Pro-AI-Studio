@@ -9,7 +9,9 @@
  */
 
 import type * as OrtNamespace from 'onnxruntime-web';
-import { cropCanvasWithPadding } from './ocrImageProcessor';
+import { cropCanvasWithPadding, type CropBox } from './ocrImageProcessor';
+
+export type DocumentRegion = 'left-header' | 'right-header' | 'title-summary' | 'body';
 
 export interface PaddleTextBox {
   x: number;
@@ -19,18 +21,30 @@ export interface PaddleTextBox {
   score: number;
   text: string;
   recConfidence: number;
-  region: 'left-header' | 'right-header' | 'body';
+  region: DocumentRegion;
+}
+
+export interface DocumentZoneBounds {
+  leftHeader?: CropBox;
+  rightHeader?: CropBox;
+  titleSummary?: CropBox;
 }
 
 export interface PaddleOcrResult {
   boxes: PaddleTextBox[];
   leftHeaderText: string;
   rightHeaderText: string;
+  titleSummaryText: string;
   fullText: string;
   /** Clean vertically-stacked line strips cropped from ocrCanvas using PaddleOCR DB-Net boxes */
   leftStripDataUrl: string | null;
   rightStripDataUrl: string | null;
+  titleStripDataUrl: string | null;
   bodyStripDataUrl: string | null;
+  /** Exact coordinate union boxes for targeted 2.2x Sauvola Re-OCR on suspicious/missing fields */
+  zoneBounds: DocumentZoneBounds;
+  /** Low-confidence boxes in key header/title zones eligible for targeted Re-OCR */
+  suspiciousBoxes: PaddleTextBox[];
   avgConfidence: number;
   usedCache: boolean;
 }
@@ -674,9 +688,212 @@ function buildStripDataUrlFromBoxes(
   return strip.toDataURL('image/png');
 }
 
+function unionBoxes(boxes: Array<{ x: number; y: number; w: number; h: number }>): CropBox | undefined {
+  if (boxes.length === 0) return undefined;
+  let minX = boxes[0].x;
+  let minY = boxes[0].y;
+  let maxX = boxes[0].x + boxes[0].w;
+  let maxY = boxes[0].y + boxes[0].h;
+  for (let i = 1; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (b.x < minX) minX = b.x;
+    if (b.y < minY) minY = b.y;
+    if (b.x + b.w > maxX) maxX = b.x + b.w;
+    if (b.y + b.h > maxY) maxY = b.y + b.h;
+  }
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
 /**
- * Executes PaddleOCR ONNX (DB-Net Detection + PP-OCRv5 Latin Recognition) and builds
- * clean region-segmented crops for hybrid fusion with Tesseract.js `vie`.
+ * Dynamic coordinate-based Nghị định 30 layout analyzer.
+ * Works accurately on both full A4 scans AND tight close-up smartphone shots of the document top:
+ * 1) Finds actual content-relative horizontal bounds [minX..maxX] (immune to off-center framing).
+ * 2) Detects the exact 2-column vertical gutter X with minimum box crossings and maximum inter-column clearance.
+ * 3) Detects paired 2-column rows to compute the true dynamic header floor (never slicing close-up V/v lines at 46%).
+ * 4) Separates centered heading/summary blocks ('title-summary') from Left/Right header and body lines.
+ */
+function analyzeDocumentLayoutByCoordinates(
+  rawBoxes: RawDetBox[],
+  pageW: number,
+  pageH: number,
+  fallbackSplitRatio = 0.48,
+  fallbackHeaderRatio = 0.56
+): Array<RawDetBox & { region: DocumentRegion }> {
+  if (rawBoxes.length === 0) return [];
+
+  const heights = rawBoxes.map((b) => b.h).sort((a, b) => a - b);
+  const medianH = heights[Math.floor(heights.length * 0.5)] || 24;
+
+  // Content-relative horizontal bounds (handles off-center close-up framing)
+  const contentMinX = Math.min(...rawBoxes.map((b) => b.x));
+  const contentMaxX = Math.max(...rawBoxes.map((b) => b.x + b.w));
+  const contentW = Math.max(pageW * 0.45, contentMaxX - contentMinX);
+  const contentMidX = contentMinX + contentW * 0.5;
+
+  // Step 1: Dynamic 2-column gutter search using upper non-full-width boxes
+  const upperCandidateBoxes = rawBoxes.filter(
+    (b) => b.y <= pageH * Math.max(0.68, fallbackHeaderRatio) && b.w < contentW * 0.54
+  );
+
+  let splitX = pageW * fallbackSplitRatio;
+  if (upperCandidateBoxes.length >= 3) {
+    const searchStart = contentMinX + contentW * 0.34;
+    const searchEnd = contentMinX + contentW * 0.62;
+    const steps = 28;
+    let bestScore = Number.NEGATIVE_INFINITY;
+    let bestSplit = splitX;
+
+    for (let s = 0; s <= steps; s++) {
+      const candX = searchStart + ((searchEnd - searchStart) * s) / steps;
+      let crossings = 0;
+      let leftCount = 0;
+      let rightCount = 0;
+      let maxLeftEdge = contentMinX;
+      let minRightEdge = contentMaxX;
+
+      for (const b of upperCandidateBoxes) {
+        const bRight = b.x + b.w;
+        if (b.x < candX - 4 && bRight > candX + 4) {
+          crossings++;
+        } else if (bRight <= candX + 4) {
+          leftCount++;
+          if (bRight > maxLeftEdge) maxLeftEdge = bRight;
+        } else {
+          rightCount++;
+          if (b.x < minRightEdge) minRightEdge = b.x;
+        }
+      }
+
+      if (leftCount === 0 || rightCount === 0) continue;
+      const clearance = Math.max(0, minRightEdge - maxLeftEdge) / contentW;
+      const balance = Math.min(leftCount, rightCount) / Math.max(1, leftCount + rightCount);
+      const centerPreference = 1 - Math.abs((candX - contentMinX) / contentW - 0.47);
+      const score = balance * 3.0 + clearance * 4.5 + centerPreference * 0.6 - crossings * 5.0;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestSplit = candX;
+      }
+    }
+
+    if (bestScore > 0) {
+      splitX = bestSplit;
+    }
+  }
+
+  // Step 2: Detect actual paired 2-column header rows (left box + right box on same visual row)
+  const ordered = sortBoxesReadingOrder(rawBoxes);
+  let twoColFloorY = 0;
+  let twoColRowCount = 0;
+
+  for (let i = 0; i < ordered.length; i++) {
+    const a = ordered[i];
+    if (a.w >= contentW * 0.56) continue;
+    const aCenter = a.x + a.w / 2;
+    for (let j = i + 1; j < ordered.length; j++) {
+      const b = ordered[j];
+      if (b.y > a.y + Math.max(a.h, medianH) * 1.4) break;
+      if (b.w >= contentW * 0.56) continue;
+      const yOverlap = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (yOverlap <= Math.min(a.h, b.h) * 0.25) continue;
+
+      const bCenter = b.x + b.w / 2;
+      const onOppositeSides =
+        (aCenter < splitX && bCenter > splitX) || (bCenter < splitX && aCenter > splitX);
+      if (onOppositeSides) {
+        const rowBottom = Math.max(a.y + a.h, b.y + b.h);
+        if (rowBottom > twoColFloorY) twoColFloorY = rowBottom;
+        twoColRowCount++;
+      }
+    }
+  }
+
+  // Compute dynamic header floor:
+  // - If paired 2-column rows were detected, allow generous headroom below the last paired row
+  //   for right-hand date line & left-hand "V/v ..." summary (stops automatically before centered heading/wide body!).
+  // - Otherwise use adaptive fallback header ratio.
+  const dynamicHeaderFloorY =
+    twoColRowCount >= 1
+      ? Math.max(twoColFloorY + medianH * 3.8, pageH * Math.min(fallbackHeaderRatio, 0.45))
+      : pageH * fallbackHeaderRatio;
+
+  // Step 3: Find the first wide/centered heading or full-width body start below the 2-column top
+  let firstCenteredOrBodyY = Number.POSITIVE_INFINITY;
+  for (const b of ordered) {
+    if (b.y < twoColFloorY - medianH * 0.5) continue;
+    const bCenter = b.x + b.w / 2;
+    const crossesSplit = b.x < splitX - contentW * 0.04 && b.x + b.w > splitX + contentW * 0.04;
+    const isCenteredShortHeading =
+      Math.abs(bCenter - contentMidX) <= contentW * 0.14 &&
+      b.y >= Math.max(twoColFloorY + medianH * 0.35, pageH * 0.16) &&
+      (crossesSplit || b.h >= medianH * 1.12);
+    const isWideFullLine = b.w >= contentW * 0.62 && crossesSplit;
+
+    if (isCenteredShortHeading || isWideFullLine) {
+      firstCenteredOrBodyY = b.y;
+      break;
+    }
+  }
+
+  const effectiveHeaderBottomY = Math.min(
+    Math.max(twoColFloorY + medianH * 0.4, firstCenteredOrBodyY - medianH * 0.25),
+    dynamicHeaderFloorY
+  );
+
+  // Step 4: Tag each box precisely into 'left-header' | 'right-header' | 'title-summary' | 'body'
+  const titleSummaryLimitY =
+    firstCenteredOrBodyY < Number.POSITIVE_INFINITY
+      ? firstCenteredOrBodyY + medianH * 8.5
+      : effectiveHeaderBottomY + medianH * 7.5;
+
+  return ordered.map((b) => {
+    const centerX = b.x + b.w / 2;
+    const centerY = b.y + b.h / 2;
+    const crossesSplit = b.x < splitX - contentW * 0.05 && b.x + b.w > splitX + contentW * 0.05;
+    const isWide = b.w > contentW * 0.56 && crossesSplit;
+
+    // Header 2-column zone (Agency, Số/Ký hiệu, V/v on Left; Quốc hiệu, Địa danh ngày tháng on Right)
+    if (centerY <= effectiveHeaderBottomY && !isWide) {
+      return {
+        ...b,
+        region: centerX <= splitX ? 'left-header' : 'right-header',
+      };
+    }
+
+    // Immediate centered heading + Trích yếu zone directly underneath the 2-column header
+    const isCenteredBand =
+      Math.abs(centerX - contentMidX) <= contentW * 0.22 ||
+      (crossesSplit && b.w <= contentW * 0.88);
+    if (centerY <= titleSummaryLimitY && (isCenteredBand || b.h >= medianH * 1.08)) {
+      return {
+        ...b,
+        region: 'title-summary',
+      };
+    }
+
+    // For close-up shots where V/v extends slightly below effectiveHeaderBottomY on the left margin
+    if (
+      centerY <= effectiveHeaderBottomY + medianH * 3.2 &&
+      !crossesSplit &&
+      b.x + b.w <= splitX + contentW * 0.08
+    ) {
+      return {
+        ...b,
+        region: 'left-header',
+      };
+    }
+
+    return {
+      ...b,
+      region: 'body',
+    };
+  });
+}
+
+/**
+ * Executes PaddleOCR ONNX (DB-Net Detection + PP-OCRv5 Latin Recognition) with dynamic
+ * coordinate-based 2-column Nghị định 30 layout analysis, returning clean region strips
+ * and exact bounding boxes for targeted 2.2x Sauvola Re-OCR.
  */
 export async function runPaddleOnnxOcr(
   enhancedCanvas: HTMLCanvasElement,
@@ -688,7 +905,7 @@ export async function runPaddleOnnxOcr(
   const runtime = await getOrInitPaddleRuntime(options);
   checkAborted(options.signal);
 
-  options.onProgress?.('PaddleOCR ONNX: Đang định vị khung dòng chữ (DB-Net)...');
+  options.onProgress?.('OCR Kép: Đang định vị tọa độ 2 góc đầu trang & khung chữ...');
   const rawBoxes = await detectTextBoxes(runtime, enhancedCanvas, options.signal);
 
   if (rawBoxes.length === 0) {
@@ -697,37 +914,28 @@ export async function runPaddleOnnxOcr(
 
   const pageW = enhancedCanvas.width;
   const pageH = enhancedCanvas.height;
-  const splitX = pageW * (options.columnSplitRatio ?? 0.49);
-  const headerBottomY = pageH * (options.headerHeightRatio ?? 0.54);
 
-  // Classify every detected box into Left Header, Right Header, or Body/Title zone
-  const classified: Array<RawDetBox & { region: PaddleTextBox['region'] }> = rawBoxes.map((b) => {
-    const centerX = b.x + b.w / 2;
-    const centerY = b.y + b.h / 2;
-    const isWideCenteredLine = b.w > pageW * 0.56 && b.x < splitX * 0.85 && b.x + b.w > splitX * 1.15;
+  const classified = analyzeDocumentLayoutByCoordinates(
+    rawBoxes,
+    pageW,
+    pageH,
+    options.columnSplitRatio ?? 0.48,
+    options.headerHeightRatio ?? 0.58
+  );
 
-    if (centerY <= headerBottomY && !isWideCenteredLine) {
-      return {
-        ...b,
-        region: centerX <= splitX ? 'left-header' : 'right-header',
-      };
-    }
-    return { ...b, region: 'body' };
-  });
-
-  // Prioritize header + upper body boxes (first 32 lines cover Agency, Số, Quốc hiệu, Date, Title & Trích yếu)
   const leftRaw = sortBoxesReadingOrder(classified.filter((b) => b.region === 'left-header'));
   const rightRaw = sortBoxesReadingOrder(classified.filter((b) => b.region === 'right-header'));
-  const bodyRaw = sortBoxesReadingOrder(classified.filter((b) => b.region === 'body')).slice(0, 14);
+  const titleRaw = sortBoxesReadingOrder(classified.filter((b) => b.region === 'title-summary'));
+  const bodyRaw = sortBoxesReadingOrder(classified.filter((b) => b.region === 'body')).slice(0, 10);
 
-  const boxesToRecognize = [...leftRaw, ...rightRaw, ...bodyRaw].slice(0, 34);
+  const boxesToRecognize = [...leftRaw, ...rightRaw, ...titleRaw, ...bodyRaw].slice(0, 36);
   const recognizedBoxes: PaddleTextBox[] = [];
 
   for (let i = 0; i < boxesToRecognize.length; i++) {
     checkAborted(options.signal);
     if (i === 0 || (i + 1) % 5 === 0 || i === boxesToRecognize.length - 1) {
       const pct = Math.round(((i + 1) / boxesToRecognize.length) * 100);
-      options.onProgress?.(`PaddleOCR ONNX: Đang nhận diện ký tự & bố cục (${pct}%)...`);
+      options.onProgress?.(`OCR Kép: Đang đọc bố cục tọa độ & ký tự (${pct}%)...`);
     }
     const b = boxesToRecognize[i];
     const rec = await recognizeLineBox(runtime, enhancedCanvas, b);
@@ -745,10 +953,13 @@ export async function runPaddleOnnxOcr(
 
   const leftBoxes = recognizedBoxes.filter((b) => b.region === 'left-header');
   const rightBoxes = recognizedBoxes.filter((b) => b.region === 'right-header');
+  const titleBoxes = recognizedBoxes.filter((b) => b.region === 'title-summary');
+  const bodyBoxes = recognizedBoxes.filter((b) => b.region === 'body');
 
   const leftHeaderText = boxesToLinesText(leftBoxes);
   const rightHeaderText = boxesToLinesText(rightBoxes);
-  const fullText = [leftHeaderText, rightHeaderText, boxesToLinesText(recognizedBoxes.filter((b) => b.region === 'body'))]
+  const titleSummaryText = boxesToLinesText(titleBoxes);
+  const fullText = [leftHeaderText, rightHeaderText, titleSummaryText, boxesToLinesText(bodyBoxes)]
     .filter(Boolean)
     .join('\n');
 
@@ -758,19 +969,39 @@ export async function runPaddleOnnxOcr(
       ? validConfs.reduce((a, b) => a + b, 0) / validConfs.length
       : 0;
 
-  // Build ultra-clean cropped strips from PaddleOCR DB-Net boxes for Tesseract.js `vie` fusion!
-  const leftStripDataUrl = buildStripDataUrlFromBoxes(ocrCanvas, leftRaw, 14);
+  // Identify suspicious / low-confidence boxes in key header & title zones for targeted Re-OCR
+  const suspiciousBoxes = recognizedBoxes
+    .filter(
+      (b) =>
+        b.region !== 'body' &&
+        (b.recConfidence < 0.78 || b.text.length === 0 || /[|~_^\\]/.test(b.text))
+    )
+    .slice(0, 6);
+
+  // Build ultra-clean cropped strips from coordinate-classified DB-Net boxes for Tesseract.js `vie`
+  const leftStripDataUrl = buildStripDataUrlFromBoxes(ocrCanvas, leftRaw, 16);
   const rightStripDataUrl = buildStripDataUrlFromBoxes(ocrCanvas, rightRaw, 10);
-  const bodyStripDataUrl = buildStripDataUrlFromBoxes(ocrCanvas, bodyRaw, 12);
+  const titleStripDataUrl = buildStripDataUrlFromBoxes(ocrCanvas, titleRaw, 10);
+  const bodyStripDataUrl = buildStripDataUrlFromBoxes(ocrCanvas, [...titleRaw, ...bodyRaw], 14);
+
+  const zoneBounds: DocumentZoneBounds = {
+    leftHeader: unionBoxes(leftRaw),
+    rightHeader: unionBoxes(rightRaw),
+    titleSummary: unionBoxes(titleRaw),
+  };
 
   return {
     boxes: recognizedBoxes,
     leftHeaderText,
     rightHeaderText,
+    titleSummaryText,
     fullText,
     leftStripDataUrl,
     rightStripDataUrl,
+    titleStripDataUrl,
     bodyStripDataUrl,
+    zoneBounds,
+    suspiciousBoxes,
     avgConfidence,
     usedCache: runtime.usedCache,
   };

@@ -1,6 +1,7 @@
 import { searchKey } from './dateUtils';
 import { OAUTH_REDIRECT_ORIGIN } from '../config/oauthConfig';
-import { preprocessDocumentImage } from './ocrImageProcessor';
+import { preprocessDocumentImage, buildSauvolaUpscaledCrop } from './ocrImageProcessor';
+import { applyOcrCorrections } from './ocrCorrectionMemory';
 
 export type ScanEngine = 'ai' | 'offline';
 export type ScanEngineDetail = 'gemini' | 'paddle-tesseract' | 'paddle-onnx' | 'tesseract';
@@ -1017,10 +1018,11 @@ async function scanWithHybridOfflineOcr(
     throw new DOMException('Aborted', 'AbortError');
   }
 
-  // Stage B: Run lazy-loaded Tesseract.js `vie` on PaddleOCR DB-Net cropped strips (when available)
-  // or on smart-split preprocessed regions (fallback).
+  // Stage B: Run lazy-loaded Tesseract.js `vie` on coordinate-classified PaddleOCR strips
+  // + Targeted 2.2x Sauvola Re-OCR on any suspicious or missing key zones (left/right/title-summary)
   let tessParsed: ParsedDocumentMeta | null = null;
   let tesseractUsed = false;
+  let reOcrZonesCount = 0;
 
   try {
     const { createWorker } = await import('tesseract.js');
@@ -1052,7 +1054,8 @@ async function scanWithHybridOfflineOcr(
     try {
       const leftTarget = paddleResult?.leftStripDataUrl || processed.leftHeaderUrl;
       const rightTarget = paddleResult?.rightStripDataUrl || processed.rightHeaderUrl;
-      const bodyTarget = paddleResult?.bodyStripDataUrl || processed.fullUrl;
+      const bodyTarget =
+        paddleResult?.titleStripDataUrl || paddleResult?.bodyStripDataUrl || processed.fullUrl;
 
       currentPhaseLabel = `${prefixLabel} [1/3]: Đọc Cơ quan, Số VB & Trích yếu`;
       const leftRes = await worker.recognize(leftTarget);
@@ -1066,22 +1069,123 @@ async function scanWithHybridOfflineOcr(
       const bodyRes = await worker.recognize(bodyTarget);
       if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-      const combinedFullText = paddleResult?.bodyStripDataUrl
-        ? [leftRes.data.text || '', rightRes.data.text || '', bodyRes.data.text || '']
-            .filter(Boolean)
-            .join('\n')
-        : bodyRes.data.text || '';
+      let leftText = leftRes.data.text || '';
+      let rightText = rightRes.data.text || '';
+      let bodyText = bodyRes.data.text || '';
 
-      tessParsed = parseVietnameseDocumentText(
-        combinedFullText,
-        leftRes.data.text || '',
-        rightRes.data.text || '',
-        documentTypes,
-        workFields,
-        options.knownAgencies,
-        options.symbolAgencyHints
-      );
+      const parseTessPass = (lTxt: string, rTxt: string, bTxt: string) => {
+        const combined = paddleResult?.titleStripDataUrl || paddleResult?.bodyStripDataUrl
+          ? [lTxt, rTxt, bTxt].filter(Boolean).join('\n')
+          : bTxt;
+        return parseVietnameseDocumentText(
+          combined,
+          lTxt,
+          rTxt,
+          documentTypes,
+          workFields,
+          options.knownAgencies,
+          options.symbolAgencyHints
+        );
+      };
+
+      tessParsed = parseTessPass(leftText, rightText, bodyText);
       tesseractUsed = true;
+
+      // Stage B2: Targeted Adaptive Re-OCR (2.2x upscaled Sauvola crop from clean enhancedCanvas)
+      // ONLY fires when a key coordinate zone has low confidence or missing/suspicious Vietnamese text.
+      if (paddleResult) {
+        const hasLowViRatio = (txt: string) => {
+          const letters = (txt.match(/[A-Za-zÀ-ỹ]/g) || []).length;
+          if (letters < 10) return true;
+          const accented = (
+            txt.match(/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/gi) || []
+          ).length;
+          return accented / letters < 0.08;
+        };
+
+        const needLeftReOcr =
+          Boolean(paddleResult.zoneBounds.leftHeader) &&
+          (!tessParsed.number ||
+            !tessParsed.symbol ||
+            !tessParsed.agency ||
+            (leftRes.data.confidence ?? 100) < 70);
+
+        const needRightReOcr =
+          Boolean(paddleResult.zoneBounds.rightHeader) &&
+          (!tessParsed.issued && !paddleParsed?.issued);
+
+        const needTitleReOcr =
+          Boolean(paddleResult.zoneBounds.titleSummary) &&
+          (!tessParsed.summary ||
+            tessParsed.summary.length < 16 ||
+            hasLowViRatio(tessParsed.summary) ||
+            (bodyRes.data.confidence ?? 100) < 70);
+
+        let updatedByReOcr = false;
+
+        if (needLeftReOcr && paddleResult.zoneBounds.leftHeader) {
+          currentPhaseLabel = 'Quét lại vùng chữ nghi vấn (Góc trái: Cơ quan & Số VB)';
+          const reCrop = buildSauvolaUpscaledCrop(
+            processed.enhancedCanvas,
+            paddleResult.zoneBounds.leftHeader,
+            2.2
+          );
+          const reRes = await worker.recognize(reCrop);
+          if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+          reOcrZonesCount++;
+          const candParsed = parseTessPass(reRes.data.text || '', rightText, bodyText);
+          const prevScore =
+            scoreDocumentNumber(tessParsed.number) +
+            scoreDocumentSymbol(tessParsed.symbol) +
+            scoreVietnameseTextQuality(tessParsed.agency);
+          const nextScore =
+            scoreDocumentNumber(candParsed.number) +
+            scoreDocumentSymbol(candParsed.symbol) +
+            scoreVietnameseTextQuality(candParsed.agency);
+          if (nextScore > prevScore) {
+            leftText = reRes.data.text || leftText;
+            updatedByReOcr = true;
+          }
+        }
+
+        if (needRightReOcr && paddleResult.zoneBounds.rightHeader) {
+          currentPhaseLabel = 'Quét lại vùng chữ nghi vấn (Góc phải: Ngày ban hành)';
+          const reCrop = buildSauvolaUpscaledCrop(
+            processed.enhancedCanvas,
+            paddleResult.zoneBounds.rightHeader,
+            2.2
+          );
+          const reRes = await worker.recognize(reCrop);
+          if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+          reOcrZonesCount++;
+          const candParsed = parseTessPass(leftText, reRes.data.text || '', bodyText);
+          if (candParsed.issued && !tessParsed.issued) {
+            rightText = reRes.data.text || rightText;
+            updatedByReOcr = true;
+          }
+        }
+
+        if (needTitleReOcr && paddleResult.zoneBounds.titleSummary) {
+          currentPhaseLabel = 'Quét lại vùng chữ nghi vấn (Tiêu đề & Trích yếu)';
+          const reCrop = buildSauvolaUpscaledCrop(
+            processed.enhancedCanvas,
+            paddleResult.zoneBounds.titleSummary,
+            2.2
+          );
+          const reRes = await worker.recognize(reCrop);
+          if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+          reOcrZonesCount++;
+          const candParsed = parseTessPass(leftText, rightText, reRes.data.text || '');
+          if (scoreVietnameseTextQuality(candParsed.summary) > scoreVietnameseTextQuality(tessParsed.summary)) {
+            bodyText = reRes.data.text || bodyText;
+            updatedByReOcr = true;
+          }
+        }
+
+        if (updatedByReOcr) {
+          tessParsed = parseTessPass(leftText, rightText, bodyText);
+        }
+      }
     } finally {
       options.signal?.removeEventListener('abort', abortHandler);
       await worker.terminate().catch(() => {});
@@ -1105,6 +1209,25 @@ async function scanWithHybridOfflineOcr(
     options.symbolAgencyHints
   );
 
+  // Stage C: Apply self-learning local correction memory STRICTLY to `agency` and `summary` ONLY.
+  // NEVER touches `number`, `symbol`, or `issued`.
+  const correctedAgencyRes = applyOcrCorrections(fused.agency);
+  const correctedSummaryRes = applyOcrCorrections(fused.summary);
+  const totalMemoryFixes = correctedAgencyRes.appliedCount + correctedSummaryRes.appliedCount;
+
+  let finalAgency = correctedAgencyRes.text;
+  let finalAgencySuggestions = fused.agencySuggestions;
+  if (correctedAgencyRes.appliedCount > 0) {
+    const reResolved = resolveAgencyWithCatalog(
+      finalAgency,
+      fused.symbol,
+      options.knownAgencies,
+      options.symbolAgencyHints
+    );
+    finalAgency = reResolved.agency;
+    finalAgencySuggestions = reResolved.suggestions;
+  }
+
   const engineDetail: ScanEngineDetail =
     paddleParsed && tesseractUsed
       ? 'paddle-tesseract'
@@ -1112,11 +1235,17 @@ async function scanWithHybridOfflineOcr(
         ? 'paddle-onnx'
         : 'tesseract';
 
-  // Append subtle preprocessing diagnostics (deskew/auto-crop) to fallbackNotice for user transparency
+  // Append concise diagnostics (auto-crop / deskew / Re-OCR / memory fixes)
   const preprocessHints: string[] = [];
   if (processed.wasAutoCropped) preprocessHints.push('tự cắt viền nền');
   if (Math.abs(processed.skewAngle) >= 0.45) {
     preprocessHints.push(`căn thẳng ${Math.abs(processed.skewAngle).toFixed(1)}°`);
+  }
+  if (reOcrZonesCount > 0) {
+    preprocessHints.push(`quét lại ${reOcrZonesCount} vùng nghi vấn`);
+  }
+  if (totalMemoryFixes > 0) {
+    preprocessHints.push(`tự chỉnh ${totalMemoryFixes} lỗi dấu`);
   }
   const preprocessSuffix =
     preprocessHints.length > 0 ? ` (Đã ${preprocessHints.join(', ')}).` : '';
@@ -1130,6 +1259,9 @@ async function scanWithHybridOfflineOcr(
 
   return {
     ...fused,
+    agency: finalAgency,
+    agencySuggestions: finalAgencySuggestions,
+    summary: correctedSummaryRes.text,
     engine: 'offline',
     engineDetail,
     fallbackNotice: fallbackNotice ? `${fallbackNotice} ${engineNote}` : engineNote,
@@ -1213,8 +1345,11 @@ export async function scanDocumentImage(
 
     if (response.ok && payload?.ok && payload.data) {
       const aiData = payload.data as Omit<ScannedDocumentResult, 'engine' | 'engineDetail' | 'agencySuggestions'>;
+      // Apply correction memory strictly to agency & summary only (never number/symbol/issued)
+      const correctedAiAgency = applyOcrCorrections(aiData.agency || '').text;
+      const correctedAiSummary = applyOcrCorrections(aiData.summary || '').text;
       const resolvedAgency = resolveAgencyWithCatalog(
-        aiData.agency || '',
+        correctedAiAgency,
         aiData.symbol || '',
         options.knownAgencies,
         options.symbolAgencyHints
@@ -1223,6 +1358,7 @@ export async function scanDocumentImage(
         ...aiData,
         agency: resolvedAgency.agency,
         agencySuggestions: resolvedAgency.suggestions,
+        summary: correctedAiSummary,
         engine: 'ai',
         engineDetail: 'gemini',
       };
