@@ -19,7 +19,14 @@ import {
 } from '../utils/dateUtils';
 import { ATTACHMENT_PREFIX, getAttachment, saveAttachment, openAttachment, chooseAttachmentFolder } from '../services/attachmentService';
 import { prepareImageForScan, scanDocumentImage, ScanMode, ScanEngine, ScanEngineDetail } from '../utils/documentScanner';
-import { learnFromUserCorrections, type OcrLearningSnapshot } from '../utils/ocrCorrectionMemory';
+import {
+  getLearnedCorrectionCount,
+  isGeminiTeacherLearningEnabled,
+  learnFromUserCorrections,
+  OCR_DICTIONARY_UPDATED_EVENT,
+  setGeminiTeacherLearningEnabled,
+  type OcrLearningSnapshot,
+} from '../utils/ocrCorrectionMemory';
 import { showToast } from './AppFeedback';
 import { HistoryCombo } from './document-modal/HistoryCombo';
 import { DocumentScanFeedback } from './document-modal/DocumentScanFeedback';
@@ -96,6 +103,8 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   const [scanFallbackNotice, setScanFallbackNotice] = useState<string | null>(null);
   const [scanAgencySuggestions, setScanAgencySuggestions] = useState<string[]>([]);
   const [highlightedFields, setHighlightedFields] = useState<Record<string, boolean>>({});
+  const [teacherLearningOn, setTeacherLearningOn] = useState<boolean>(() => isGeminiTeacherLearningEnabled());
+  const [learnedDictCount, setLearnedDictCount] = useState<number>(() => getLearnedCorrectionCount());
   const [webcamOpen, setWebcamOpen] = useState(false);
   const [webcamError, setWebcamError] = useState<string | null>(null);
 
@@ -286,6 +295,18 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
       }
     };
   }, [stopWebcamStream]);
+
+  // Keep learned OCR dictionary counter synced live when background Gemini teacher or sync updates it
+  useEffect(() => {
+    if (!isOpen) return;
+    setLearnedDictCount(getLearnedCorrectionCount());
+    setTeacherLearningOn(isGeminiTeacherLearningEnabled());
+    const handleDictUpdate = () => {
+      setLearnedDictCount(getLearnedCorrectionCount());
+    };
+    window.addEventListener(OCR_DICTIONARY_UPDATED_EVENT, handleDictUpdate);
+    return () => window.removeEventListener(OCR_DICTIONARY_UPDATED_EVENT, handleDictUpdate);
+  }, [isOpen]);
 
   // Close scan dropdown when clicking outside
   useEffect(() => {
@@ -890,6 +911,28 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                         ? 'Ưu tiên Gemini AI khi có mạng, tự chuyển OCR Kép (PaddleOCR ONNX + Tesseract) khi offline. Hỗ trợ Ctrl+V.'
                         : 'Chạy OCR Kép (PaddleOCR ONNX + Tesseract) ngay trên thiết bị, không gửi ảnh ra mạng (lần đầu tải & lưu offline).'}
                     </p>
+                    {scanMode === 'auto' && (
+                      <label className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 cursor-pointer select-none px-0.5">
+                        <span className="min-w-0">
+                          <span className="block text-[10px] font-semibold text-slate-700 leading-tight">
+                            OCR Kép tự học từ Gemini
+                          </span>
+                          <span className="block text-[9px] text-slate-400 leading-tight mt-0.5">
+                            Từ điển máy: {learnedDictCount} cụm từ đã nhớ
+                          </span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={teacherLearningOn}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setTeacherLearningOn(next);
+                            setGeminiTeacherLearningEnabled(next);
+                          }}
+                          className="w-3.5 h-3.5 rounded accent-blue-600 shrink-0"
+                        />
+                      </label>
+                    )}
                   </div>
                 </div>
               )}

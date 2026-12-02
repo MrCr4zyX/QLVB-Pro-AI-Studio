@@ -10,13 +10,53 @@
 import { searchKey } from './dateUtils';
 
 const STORAGE_KEY = 'qlvb_ocr_correction_memory_v1';
+const TEACHER_LEARNING_PREF_KEY = 'qlvb_ocr_teacher_learning_v1';
 const MAX_LEARNED_ENTRIES = 300;
+
+export const OCR_DICTIONARY_UPDATED_EVENT = 'qlvb-ocr-dictionary-updated';
+
+export type OcrDictionaryUpdateSource = 'user' | 'teacher' | 'sync' | 'backup';
+
+export interface OcrDictionaryUpdateDetail {
+  source: OcrDictionaryUpdateSource;
+  addedCount: number;
+  totalCount: number;
+}
 
 export interface CorrectionEntry {
   wrong: string;
   right: string;
   count: number;
   updatedAt: number;
+}
+
+export function isGeminiTeacherLearningEnabled(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return true;
+  try {
+    const raw = window.localStorage.getItem(TEACHER_LEARNING_PREF_KEY);
+    if (raw === null) return true; // Enabled by default
+    return raw !== '0' && raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setGeminiTeacherLearningEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(TEACHER_LEARNING_PREF_KEY, enabled ? '1' : '0');
+  } catch {
+    // Non-fatal
+  }
+}
+
+function dispatchDictionaryUpdated(detail: OcrDictionaryUpdateDetail): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent<OcrDictionaryUpdateDetail>(OCR_DICTIONARY_UPDATED_EVENT, { detail }));
+  } catch {
+    // Non-fatal
+  }
 }
 
 /**
@@ -406,7 +446,8 @@ export interface OcrLearningSnapshot {
  */
 export function learnFromUserCorrections(
   original: OcrLearningSnapshot | null,
-  edited: OcrLearningSnapshot
+  edited: OcrLearningSnapshot,
+  source: 'user' | 'teacher' = 'user'
 ): number {
   if (!original) return 0;
 
@@ -424,6 +465,7 @@ export function learnFromUserCorrections(
   }
 
   let learnedOrUpdated = 0;
+  let touched = false;
   const now = Date.now();
 
   for (const pair of extracted) {
@@ -432,6 +474,7 @@ export function learnFromUserCorrections(
     if (prev && prev.right.toLocaleLowerCase('vi-VN') === pair.right.toLocaleLowerCase('vi-VN')) {
       prev.count += 1;
       prev.updatedAt = now;
+      touched = true;
     } else {
       byWrongKey.set(key, {
         wrong: pair.wrong,
@@ -440,13 +483,146 @@ export function learnFromUserCorrections(
         updatedAt: now,
       });
       learnedOrUpdated += 1;
+      touched = true;
     }
   }
 
-  saveLearnedEntries(Array.from(byWrongKey.values()));
+  if (touched) {
+    const nextList = Array.from(byWrongKey.values());
+    saveLearnedEntries(nextList);
+    if (learnedOrUpdated > 0) {
+      dispatchDictionaryUpdated({
+        source,
+        addedCount: learnedOrUpdated,
+        totalCount: Math.min(nextList.length, MAX_LEARNED_ENTRIES),
+      });
+    }
+  }
   return learnedOrUpdated;
+}
+
+/**
+ * Teacher–Student learning: compares raw on-device OCR Kép output (`ocrDraft`)
+ * against Gemini AI's clean online output (`geminiTruth`) strictly on `agency` & `summary` ONLY.
+ * Never touches `number`, `symbol`, or `issued`.
+ */
+export function learnFromGeminiTeacher(
+  ocrDraft: OcrLearningSnapshot | null,
+  geminiTruth: OcrLearningSnapshot | null
+): number {
+  if (!ocrDraft || !geminiTruth) return 0;
+  return learnFromUserCorrections(ocrDraft, geminiTruth, 'teacher');
 }
 
 export function getLearnedCorrectionCount(): number {
   return loadLearnedEntries().length;
+}
+
+/**
+ * Exports all valid learned OCR correction pairs sorted by priority for cross-device sync & backups.
+ */
+export function exportOcrCorrections(): CorrectionEntry[] {
+  return [...loadLearnedEntries()]
+    .sort((a, b) => b.count - a.count || b.updatedAt - a.updatedAt)
+    .slice(0, MAX_LEARNED_ENTRIES);
+}
+
+/**
+ * Smartly merges incoming correction entries from Google Sheets, Drive Excel, or JSON backups
+ * into the local dictionary without overwriting words learned on other devices.
+ * Strictly validates every pair via `isSafeLearnablePair` (never allows digits/codes/dates).
+ */
+export function mergeExternalOcrCorrections(
+  incoming: unknown[],
+  source: 'sync' | 'backup' = 'sync'
+): { addedCount: number; updatedCount: number; totalCount: number } {
+  if (!Array.isArray(incoming) || incoming.length === 0) {
+    return { addedCount: 0, updatedCount: 0, totalCount: loadLearnedEntries().length };
+  }
+
+  const existing = loadLearnedEntries();
+  const byWrongKey = new Map<string, CorrectionEntry>();
+  for (const item of existing) {
+    byWrongKey.set(item.wrong.toLocaleLowerCase('vi-VN'), { ...item });
+  }
+
+  let addedCount = 0;
+  let updatedCount = 0;
+
+  for (const raw of incoming) {
+    if (!raw || typeof raw !== 'object') continue;
+    const rec = raw as Record<string, unknown>;
+    const wrong = String(rec.wrong ?? '').trim();
+    const right = String(rec.right ?? '').trim();
+    if (!isSafeLearnablePair(wrong, right)) continue;
+
+    const rawCount = Number(rec.count);
+    const count = Number.isFinite(rawCount) && rawCount >= 1 ? Math.round(rawCount) : 1;
+    const rawUpdated = Number(rec.updatedAt ?? rec.updated_at);
+    const updatedAt = Number.isFinite(rawUpdated) && rawUpdated > 0 ? rawUpdated : Date.now();
+
+    const key = wrong.toLocaleLowerCase('vi-VN');
+    const prev = byWrongKey.get(key);
+    if (!prev) {
+      byWrongKey.set(key, { wrong, right, count, updatedAt });
+      addedCount++;
+    } else if (prev.right.toLocaleLowerCase('vi-VN') === right.toLocaleLowerCase('vi-VN')) {
+      const nextCount = Math.max(prev.count, count);
+      const nextUpdatedAt = Math.max(prev.updatedAt, updatedAt);
+      if (nextCount !== prev.count || nextUpdatedAt !== prev.updatedAt) {
+        prev.count = nextCount;
+        prev.updatedAt = nextUpdatedAt;
+        updatedCount++;
+      }
+    } else if (updatedAt > prev.updatedAt || (updatedAt === prev.updatedAt && count > prev.count)) {
+      byWrongKey.set(key, { wrong, right, count, updatedAt });
+      updatedCount++;
+    }
+  }
+
+  const finalList = Array.from(byWrongKey.values());
+  if (addedCount > 0 || updatedCount > 0) {
+    saveLearnedEntries(finalList);
+    dispatchDictionaryUpdated({
+      source,
+      addedCount,
+      totalCount: Math.min(finalList.length, MAX_LEARNED_ENTRIES),
+    });
+  }
+
+  return {
+    addedCount,
+    updatedCount,
+    totalCount: Math.min(finalList.length, MAX_LEARNED_ENTRIES),
+  };
+}
+
+/**
+ * Serializes learned OCR corrections as 2D string rows for Google Sheets & Excel (`TU_DIEN_OCR`).
+ */
+export function serializeOcrCorrectionsForTable(): string[][] {
+  return exportOcrCorrections().map((entry) => [
+    entry.wrong,
+    entry.right,
+    String(entry.count),
+    String(entry.updatedAt),
+  ]);
+}
+
+/**
+ * Parses rows from Google Sheets or Excel sheet `TU_DIEN_OCR` into CorrectionEntry candidates.
+ */
+export function parseOcrCorrectionsFromRows(rows: Record<string, unknown>[]): CorrectionEntry[] {
+  if (!Array.isArray(rows)) return [];
+  const out: CorrectionEntry[] = [];
+  for (const r of rows) {
+    if (!r || typeof r !== 'object') continue;
+    const wrong = String(r.wrong ?? '').trim();
+    const right = String(r.right ?? '').trim();
+    if (!wrong || !right) continue;
+    const count = Math.max(1, parseInt(String(r.count ?? '1'), 10) || 1);
+    const updatedAt = parseInt(String(r.updated_at ?? r.updatedAt ?? '0'), 10) || Date.now();
+    out.push({ wrong, right, count, updatedAt });
+  }
+  return out;
 }

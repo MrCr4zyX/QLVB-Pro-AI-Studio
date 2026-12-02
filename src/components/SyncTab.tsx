@@ -12,6 +12,10 @@ import {
   importFromExcel,
   importFromExcelBuffer,
 } from '../utils/excelSync';
+import {
+  exportOcrCorrections,
+  mergeExternalOcrCorrections,
+} from '../utils/ocrCorrectionMemory';
 import { generateInitialData } from '../services/storageService';
 import { playSuccessChime, playAlertChime, notifyAndroidNative } from '../utils/soundUtils';
 import { markWeeklyBackupCompleted } from '../hooks/useNotifications';
@@ -614,9 +618,13 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
       if (result.success && result.data) {
         onUpdateState(result.data);
+        const ocrNote =
+          result.stats.ocrTerms && result.stats.ocrTerms > 0
+            ? `, +${result.stats.ocrTerms} từ điển OCR`
+            : '';
         setImportStatus({
           type: 'success',
-          message: `Khôi phục thành công từ bản sao lưu "${restoreModalFile.name}"! (${result.stats.documents} văn bản, ${result.stats.reports} báo cáo, ${result.stats.schedules} lịch).`,
+          message: `Khôi phục thành công từ bản sao lưu "${restoreModalFile.name}"! (${result.stats.documents} văn bản, ${result.stats.reports} báo cáo, ${result.stats.schedules} lịch${ocrNote}).`,
         });
         setRestoreModalFile(null);
       } else {
@@ -780,7 +788,11 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         if (dirErr?.name === 'AbortError' || dirErr?.isUserCancelled) return;
       }
 
-      const jsonStr = JSON.stringify(appState, null, 2);
+      const backupPayload = {
+        ...appState,
+        ocrCorrections: exportOcrCorrections(),
+      };
+      const jsonStr = JSON.stringify(backupPayload, null, 2);
       const timestamp = getExportTimestampPrefix();
       const filename = `${timestamp}_k02_backup.json`;
       const { targetPath, createdSubfolder, isIframeFallback } = await saveTextToQlvbFolder(
@@ -864,10 +876,15 @@ export const SyncTab: React.FC<SyncTabProps> = ({
             resultAudits: Array.isArray(parsed.resultAudits) ? parsed.resultAudits : [],
             changeLogs: Array.isArray(parsed.changeLogs) ? parsed.changeLogs : [],
           };
+          const ocrMerged = Array.isArray(parsed.ocrCorrections)
+            ? mergeExternalOcrCorrections(parsed.ocrCorrections, 'backup')
+            : { addedCount: 0, updatedCount: 0, totalCount: 0 };
           onUpdateState(normalizedState);
+          const ocrNote =
+            ocrMerged.addedCount > 0 ? `, +${ocrMerged.addedCount} từ điển OCR` : '';
           setImportStatus({
             type: 'success',
-            message: `Đã khôi phục dữ liệu từ file sao lưu JSON! (${normalizedState.documents.length} văn bản, ${normalizedState.reports.length} kỳ báo cáo)`,
+            message: `Đã khôi phục dữ liệu từ file sao lưu JSON! (${normalizedState.documents.length} văn bản, ${normalizedState.reports.length} kỳ báo cáo${ocrNote})`,
           });
         } else {
           setImportStatus({ type: 'error', message: 'Tệp JSON không đúng cấu trúc QLVB PRO.' });

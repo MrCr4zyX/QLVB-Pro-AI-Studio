@@ -23,6 +23,10 @@ import {
   recordDeletedDocumentId,
   clearDeletedDocumentId,
 } from './services/googleSheetsSyncService';
+import {
+  OCR_DICTIONARY_UPDATED_EVENT,
+  type OcrDictionaryUpdateDetail,
+} from './utils/ocrCorrectionMemory';
 import { useNotifications } from './hooks/useNotifications';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
@@ -255,6 +259,38 @@ export default function App() {
 
     return () => window.clearTimeout(timer);
   }, [appState, runBackgroundGoogleSheetsSync]);
+
+  // Auto-sync newly learned OCR dictionary terms (from Gemini teacher or user edits) to Google Sheets
+  useEffect(() => {
+    let dictSyncTimer: number | null = null;
+    const handleOcrDictUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<OcrDictionaryUpdateDetail>).detail;
+      if (!detail || (detail.source !== 'teacher' && detail.source !== 'user')) return;
+      if (detail.addedCount <= 0) return;
+
+      const cfg = loadGoogleSheetsConfig();
+      if (!cfg.autoSyncEnabled || !isValidAppsScriptUrl(cfg.webAppUrl) || !cfg.secret.trim()) {
+        return;
+      }
+
+      if (!cfg.pendingSync) {
+        saveGoogleSheetsConfig({ pendingSync: true });
+      }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+      if (dictSyncTimer !== null) window.clearTimeout(dictSyncTimer);
+      dictSyncTimer = window.setTimeout(() => {
+        dictSyncTimer = null;
+        void runBackgroundGoogleSheetsSync();
+      }, 6000);
+    };
+
+    window.addEventListener(OCR_DICTIONARY_UPDATED_EVENT, handleOcrDictUpdated);
+    return () => {
+      if (dictSyncTimer !== null) window.clearTimeout(dictSyncTimer);
+      window.removeEventListener(OCR_DICTIONARY_UPDATED_EVENT, handleOcrDictUpdated);
+    };
+  }, [runBackgroundGoogleSheetsSync]);
 
   // Silently prefetch DocumentModal during browser idle time after startup paint
   useEffect(() => {

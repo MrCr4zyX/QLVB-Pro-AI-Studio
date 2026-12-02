@@ -2,6 +2,11 @@ import * as XLSX from 'xlsx';
 import { saveWorkbookToQlvbFolder } from './fileExportUtils';
 import { toLocalIsoDate } from './dateUtils';
 import {
+  mergeExternalOcrCorrections,
+  parseOcrCorrectionsFromRows,
+  serializeOcrCorrectionsForTable,
+} from './ocrCorrectionMemory';
+import {
   Document,
   Schedule,
   ReportHistory,
@@ -25,6 +30,7 @@ export interface ImportResult {
     reports: number;
     documentTypes: number;
     workFields: number;
+    ocrTerms?: number;
   };
   data?: AppDataState;
 }
@@ -133,6 +139,14 @@ export function buildExcelWorkbook(state: AppDataState): XLSX.WorkBook {
   const wsAmend = XLSX.utils.aoa_to_sheet([amendCols, ...amendData]);
   XLSX.utils.book_append_sheet(wb, wsAmend, 'VAN_BAN_SUA_DOI');
 
+  // 10. TU_DIEN_OCR (optional extra sheet for cross-device OCR Kép dictionary backup; PC ignores extra sheets)
+  const ocrRows = serializeOcrCorrectionsForTable();
+  if (ocrRows.length > 0) {
+    const ocrCols = ['wrong', 'right', 'count', 'updated_at'];
+    const wsOcr = XLSX.utils.aoa_to_sheet([ocrCols, ...ocrRows]);
+    XLSX.utils.book_append_sheet(wb, wsOcr, 'TU_DIEN_OCR');
+  }
+
   return wb;
 }
 
@@ -209,6 +223,11 @@ export async function importFromExcelBuffer(
     const rawAmendments = parseSheet<Record<string, unknown>>('VAN_BAN_SUA_DOI');
     const rawAudits = parseSheet<Record<string, unknown>>('NHAT_KY_KET_QUA');
     const rawLogs = parseSheet<Record<string, unknown>>('LICH_SU_THAY_DOI');
+    const rawOcrDict = parseSheet<Record<string, unknown>>('TU_DIEN_OCR');
+    const ocrMergeResult =
+      rawOcrDict.length > 0
+        ? mergeExternalOcrCorrections(parseOcrCorrectionsFromRows(rawOcrDict), 'backup')
+        : { addedCount: 0, updatedCount: 0, totalCount: 0 };
 
     // Parse Document Types
     const importedTypes: DocumentType[] = rawTypes.map((r) => ({
@@ -374,15 +393,21 @@ export async function importFromExcelBuffer(
       };
     }
 
+    const ocrNote =
+      ocrMergeResult.addedCount > 0
+        ? `, +${ocrMergeResult.addedCount} từ điển OCR`
+        : '';
+
     return {
       success: true,
-      message: `Đồng bộ thành công ${importedDocs.length} văn bản, ${importedSchedules.length} lịch và ${importedReports.length} kỳ báo cáo!`,
+      message: `Đồng bộ thành công ${importedDocs.length} văn bản, ${importedSchedules.length} lịch và ${importedReports.length} kỳ báo cáo${ocrNote}!`,
       stats: {
         documents: importedDocs.length,
         schedules: importedSchedules.length,
         reports: importedReports.length,
         documentTypes: importedTypes.length,
         workFields: importedFields.length,
+        ocrTerms: ocrMergeResult.addedCount,
       },
       data: nextState,
     };

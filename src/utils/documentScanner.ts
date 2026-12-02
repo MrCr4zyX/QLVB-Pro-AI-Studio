@@ -1,7 +1,11 @@
 import { searchKey } from './dateUtils';
 import { OAUTH_REDIRECT_ORIGIN } from '../config/oauthConfig';
 import { preprocessDocumentImage, buildSauvolaUpscaledCrop } from './ocrImageProcessor';
-import { applyOcrCorrections } from './ocrCorrectionMemory';
+import {
+  applyOcrCorrections,
+  isGeminiTeacherLearningEnabled,
+  learnFromGeminiTeacher,
+} from './ocrCorrectionMemory';
 
 export type ScanEngine = 'ai' | 'offline';
 export type ScanEngineDetail = 'gemini' | 'paddle-tesseract' | 'paddle-onnx' | 'tesseract';
@@ -975,7 +979,8 @@ async function scanWithHybridOfflineOcr(
   documentTypes: string[],
   workFields: string[],
   options: ScanOptions,
-  fallbackNotice?: string
+  fallbackNotice?: string,
+  internalOpts?: { skipCorrectionMemory?: boolean }
 ): Promise<ScannedDocumentResult> {
   if (options.signal?.aborted) {
     throw new DOMException('Aborted', 'AbortError');
@@ -1216,8 +1221,14 @@ async function scanWithHybridOfflineOcr(
 
   // Stage C: Apply self-learning local correction memory STRICTLY to `agency` and `summary` ONLY.
   // NEVER touches `number`, `symbol`, or `issued`.
-  const correctedAgencyRes = applyOcrCorrections(fused.agency);
-  const correctedSummaryRes = applyOcrCorrections(fused.summary);
+  // When running in background Teacher–Student distillation mode (`skipCorrectionMemory: true`),
+  // keep raw OCR Kép output so we can compare it directly against Gemini AI's clean text.
+  const correctedAgencyRes = internalOpts?.skipCorrectionMemory
+    ? { text: fused.agency, appliedCount: 0 }
+    : applyOcrCorrections(fused.agency);
+  const correctedSummaryRes = internalOpts?.skipCorrectionMemory
+    ? { text: fused.summary, appliedCount: 0 }
+    : applyOcrCorrections(fused.summary);
   const totalMemoryFixes = correctedAgencyRes.appliedCount + correctedSummaryRes.appliedCount;
 
   let finalAgency = correctedAgencyRes.text;
@@ -1419,7 +1430,7 @@ export async function scanDocumentImage(
           options.knownAgencies,
           options.symbolAgencyHints
         );
-        return {
+        const finalAiResult: ScannedDocumentResult = {
           ...aiData,
           issued: normalizeAiIssuedDate(aiData.issued || ''),
           agency: resolvedAgency.agency,
@@ -1428,6 +1439,19 @@ export async function scanDocumentImage(
           engine: 'ai',
           engineDetail: 'gemini',
         };
+
+        // Non-blocking Teacher–Student distillation: silently run OCR Kép in background
+        // and learn safe Vietnamese diacritic/word fixes from Gemini's clean output (agency & summary ONLY).
+        scheduleGeminiTeacherDistillation(
+          prepared,
+          finalAiResult,
+          documentTypes,
+          workFields,
+          options.knownAgencies,
+          options.symbolAgencyHints
+        );
+
+        return finalAiResult;
       }
 
       // If this endpoint is unavailable/misconfigured and we still have a backup AI endpoint, try it before offline OCR
@@ -1494,4 +1518,109 @@ export async function scanDocumentImage(
   }
 
   throw lastNetworkError || new Error('Không thể nhận diện ảnh văn bản bằng AI lúc này.');
+}
+
+// Singleton guard so background Gemini -> OCR Kép teaching never overlaps or strains mobile CPU/RAM
+let activeTeacherAbort: AbortController | null = null;
+let activeTeacherTimer: number | null = null;
+
+/**
+ * Cancels any pending or running background Teacher–Student learning task.
+ */
+export function cancelBackgroundTeacherLearning(): void {
+  if (activeTeacherTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(activeTeacherTimer);
+    activeTeacherTimer = null;
+  }
+  if (activeTeacherAbort) {
+    activeTeacherAbort.abort();
+    activeTeacherAbort = null;
+  }
+}
+
+/**
+ * Schedules a low-priority, completely non-blocking background OCR Kép pass on the same image
+ * after Gemini AI succeeds, compares OCR Kép's raw `agency` & `summary` against Gemini's clean text,
+ * and saves valid Vietnamese typo/diacritic correction pairs into the shared local dictionary.
+ * Strictly NEVER learns or alters `number`, `symbol`, or `issued`.
+ */
+function scheduleGeminiTeacherDistillation(
+  prepared: PreparedScanImage,
+  geminiResult: ScannedDocumentResult,
+  documentTypes: string[],
+  workFields: string[],
+  knownAgencies?: string[],
+  symbolAgencyHints?: SymbolAgencyHint[]
+): void {
+  if (typeof window === 'undefined') return;
+  if (!isGeminiTeacherLearningEnabled()) return;
+
+  const targetAgency = (geminiResult.agency || '').trim();
+  const targetSummary = (geminiResult.summary || '').trim();
+  if (targetAgency.length < 4 && targetSummary.length < 10) return;
+
+  // Replace any older queued/running background learning task with the latest scan
+  cancelBackgroundTeacherLearning();
+
+  const controller = new AbortController();
+  activeTeacherAbort = controller;
+
+  const runDistillation = async () => {
+    activeTeacherTimer = null;
+    if (controller.signal.aborted) return;
+
+    // Hard 25s safety timeout so background learning never lingers on slow devices
+    const safetyTimer = window.setTimeout(() => controller.abort(), 25000);
+    try {
+      const rawOffline = await scanWithHybridOfflineOcr(
+        prepared,
+        documentTypes,
+        workFields,
+        {
+          mode: 'offline',
+          signal: controller.signal,
+          knownAgencies,
+          symbolAgencyHints,
+        },
+        undefined,
+        { skipCorrectionMemory: true }
+      );
+      if (controller.signal.aborted) return;
+
+      learnFromGeminiTeacher(
+        {
+          agency: rawOffline.agency || '',
+          summary: rawOffline.summary || '',
+        },
+        {
+          agency: targetAgency,
+          summary: targetSummary,
+        }
+      );
+    } catch {
+      // Completely silent: background learning must never interrupt or surface errors to the user
+    } finally {
+      window.clearTimeout(safetyTimer);
+      if (activeTeacherAbort === controller) {
+        activeTeacherAbort = null;
+      }
+    }
+  };
+
+  // Defer ~900ms so modal rendering & user interactions stay 100% smooth
+  activeTeacherTimer = window.setTimeout(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      win.requestIdleCallback(
+        () => {
+          void runDistillation();
+        },
+        { timeout: 2500 }
+      );
+    } else {
+      void runDistillation();
+    }
+  }, 900);
 }

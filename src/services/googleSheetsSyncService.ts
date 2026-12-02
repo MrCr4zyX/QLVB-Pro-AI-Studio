@@ -11,6 +11,11 @@ import {
   DocumentChangeLog,
 } from '../types';
 import { markWeeklyBackupCompleted } from '../hooks/useNotifications';
+import {
+  mergeExternalOcrCorrections,
+  parseOcrCorrectionsFromRows,
+  serializeOcrCorrectionsForTable,
+} from '../utils/ocrCorrectionMemory';
 
 export interface GoogleSheetsSyncConfig {
   webAppUrl: string;
@@ -356,7 +361,23 @@ export function serializeStateForSheets(state: AppDataState) {
     LINH_VUC: state.workFields.map((f) => [String(f.id), f.name, String(f.active)]),
     VAN_BAN_LINH_VUC: state.documentFields.map((df) => [df.document_id, String(df.field_id)]),
     VAN_BAN_SUA_DOI: state.documentAmendments.map((da) => [da.document_id, da.amendment_id]),
+    TU_DIEN_OCR: serializeOcrCorrectionsForTable(),
   };
+}
+
+/**
+ * Smartly merges incoming TU_DIEN_OCR rows from Google Sheets into local OCR correction memory.
+ */
+function mergeRemoteOcrDictionary(raw: Record<string, Record<string, unknown>[]>): {
+  addedCount: number;
+  updatedCount: number;
+  totalCount: number;
+} {
+  const rows = Array.isArray(raw?.TU_DIEN_OCR) ? raw.TU_DIEN_OCR : [];
+  if (rows.length === 0) {
+    return { addedCount: 0, updatedCount: 0, totalCount: 0 };
+  }
+  return mergeExternalOcrCorrections(parseOcrCorrectionsFromRows(rows), 'sync');
 }
 
 /**
@@ -777,6 +798,7 @@ export async function pushStateToGoogleSheet(
 
     // Optimistic lock conflict: another device pushed a newer revision -> auto-merge & retry once
     if (res && res.conflict && res.data) {
+      mergeRemoteOcrDictionary(res.data);
       const remoteState = parseRemoteSheetsData(res.data, state);
       const mergedState = mergeAppDataStates(state, remoteState, loadDeletedDocumentTombstones());
       const retryRes = await postToAppsScript(
@@ -874,6 +896,7 @@ export async function pullStateFromGoogleSheet(
       };
     }
 
+    const ocrMerge = mergeRemoteOcrDictionary(res.data);
     const remoteState = parseRemoteSheetsData(res.data, currentState);
     if (
       remoteState.documents.length === 0 &&
@@ -883,7 +906,7 @@ export async function pullStateFromGoogleSheet(
     ) {
       return {
         ok: false,
-        message: 'Google Sheet hiện đang trống (chưa có dữ liệu sao lưu nào). Hãy bấm "Đẩy lên Sheet ngay" trước.',
+        message: 'Google Sheet hiện đang trống (chưa có dữ liệu sao lưu nào). Hãy bấm "Đồng bộ lên Sheet" trước.',
       };
     }
 
@@ -901,11 +924,14 @@ export async function pullStateFromGoogleSheet(
       spreadsheetName: res.spreadsheetName || cfg.spreadsheetName,
     });
 
+    const ocrNote =
+      ocrMerge.addedCount > 0 ? `, +${ocrMerge.addedCount} từ điển OCR` : '';
+
     return {
       ok: true,
       message: overwrite
-        ? `Đã tải đè từ Google Sheets (Phiên bản #${rev}): ${remoteState.documents.length} văn bản, ${remoteState.reports.length} kỳ báo cáo.`
-        : `Đã gộp dữ liệu từ Google Sheets (Phiên bản #${rev}): tổng ${nextState.documents.length} văn bản, ${nextState.reports.length} kỳ báo cáo.`,
+        ? `Đã tải đè từ Google Sheets (Phiên bản #${rev}): ${remoteState.documents.length} văn bản, ${remoteState.reports.length} kỳ báo cáo${ocrNote}.`
+        : `Đã gộp dữ liệu từ Google Sheets (Phiên bản #${rev}): tổng ${nextState.documents.length} văn bản, ${nextState.reports.length} kỳ báo cáo${ocrNote}.`,
       revision: rev,
       updatedAt,
       deviceName: res.deviceName || '',
@@ -1033,7 +1059,8 @@ const SHEET_SCHEMAS = {
   LOAI_VAN_BAN: ['id', 'name', 'active'],
   LINH_VUC: ['id', 'name', 'active'],
   VAN_BAN_LINH_VUC: ['document_id', 'field_id'],
-  VAN_BAN_SUA_DOI: ['document_id', 'amendment_id']
+  VAN_BAN_SUA_DOI: ['document_id', 'amendment_id'],
+  TU_DIEN_OCR: ['wrong', 'right', 'count', 'updated_at']
 };
 
 function doGet() {
