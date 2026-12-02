@@ -195,17 +195,17 @@ export function applyOcrCorrections(text: string): {
   let appliedCount = 0;
 
   for (const { wrong, right } of pairs) {
-    // Unicode-safe word boundary check (prevents matching partial syllables inside another word)
+    // Universal word-boundary check without RegExp lookbehind (safe on all Android WebViews & iOS Safari)
     const boundaryPattern = new RegExp(
-      `(?<![A-Za-zÀ-ỹ0-9])${escapeRegExp(wrong)}(?![A-Za-zÀ-ỹ0-9])`,
+      `(^|[^A-Za-zÀ-ỹ0-9])(${escapeRegExp(wrong)})(?![A-Za-zÀ-ỹ0-9])`,
       'giu'
     );
-    const next = current.replace(boundaryPattern, (matched) => {
+    const next = current.replace(boundaryPattern, (full, prefix: string, matched: string) => {
       if (matched.toLocaleLowerCase('vi-VN') === right.toLocaleLowerCase('vi-VN')) {
-        return matched;
+        return full;
       }
       appliedCount++;
-      return matchCaseStyle(matched, right);
+      return `${prefix}${matchCaseStyle(matched, right)}`;
     });
     current = next;
   }

@@ -123,8 +123,13 @@ export async function prepareImageForScan(file: File | Blob): Promise<PreparedSc
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
 
-        const dataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
-        const base64 = dataUrl.split(',')[1] || '';
+        let dataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+        let base64 = dataUrl.split(',')[1] || '';
+        // Ensure payload stays comfortably below Vercel's 4.5MB serverless request body limit
+        if (base64.length > 3_200_000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          base64 = dataUrl.split(',')[1] || '';
+        }
         URL.revokeObjectURL(objectUrl);
 
         if (!base64) {
@@ -1314,73 +1319,160 @@ export async function scanDocumentImage(
     knownAgencies: options.knownAgencies || [],
   });
 
-  const postToAiEndpoint = async (url: string, crossOrigin: boolean) => {
-    const response = await fetch(url, {
-      method: 'POST',
-      mode: crossOrigin ? 'cors' : 'same-origin',
-      headers: {
-        // Use text/plain for cross-origin calls to avoid CORS OPTIONS preflight blocking
-        'Content-Type': crossOrigin ? 'text/plain;charset=UTF-8' : 'application/json',
-      },
-      body: requestBody,
-      signal: options.signal,
-    });
-    const contentType = response.headers.get('content-type') || '';
-    const isJsonResponse = contentType.includes('application/json');
-    const payload = isJsonResponse ? await response.json().catch(() => null) : null;
-    return { response, isJsonResponse, payload, crossOrigin };
+  const normalizeAiIssuedDate = (raw: string): string => {
+    const s = (raw || '').trim();
+    if (!s) return '';
+    // Standard DD/MM/YYYY or D/M/YYYY or DD-MM-YYYY
+    const dmy = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+    if (dmy) {
+      return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+    }
+    // ISO YYYY-MM-DD
+    const ymd = s.match(/^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/);
+    if (ymd) {
+      return `${ymd[3].padStart(2, '0')}/${ymd[2].padStart(2, '0')}/${ymd[1]}`;
+    }
+    return s;
   };
 
-  try {
-    let attempt = await postToAiEndpoint(endpointUrl, isCrossOrigin);
+  const AI_ENDPOINT_TIMEOUT_MS = 26000;
 
-    // Safety net: if a relative same-origin host returned non-JSON (e.g. SPA HTML 200 on a static/WebView host),
-    // automatically retry once against the Vercel serverless AI endpoint before falling back to offline OCR.
-    if (!attempt.isJsonResponse && !attempt.crossOrigin) {
-      const vercelFallbackUrl = `${DEFAULT_VERCEL_SCAN_ORIGIN.replace(/\/+$/, '')}/api/scan-document`;
-      attempt = await postToAiEndpoint(vercelFallbackUrl, true);
+  const postToAiEndpoint = async (url: string, crossOrigin: boolean) => {
+    const controller = new AbortController();
+    let timedOut = false;
+    const onParentAbort = () => controller.abort();
+    options.signal?.addEventListener('abort', onParentAbort, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, AI_ENDPOINT_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        mode: crossOrigin ? 'cors' : 'same-origin',
+        headers: {
+          // Use text/plain for cross-origin calls to avoid CORS OPTIONS preflight blocking
+          'Content-Type': crossOrigin ? 'text/plain;charset=UTF-8' : 'application/json',
+        },
+        body: requestBody,
+        signal: controller.signal,
+      });
+      const contentType = response.headers.get('content-type') || '';
+      const isJsonResponse = contentType.includes('application/json');
+      const payload = isJsonResponse ? await response.json().catch(() => null) : null;
+      return { response, isJsonResponse, payload, crossOrigin };
+    } catch (err: any) {
+      if (timedOut && !options.signal?.aborted) {
+        const timeoutErr: any = new Error('AI_CLIENT_TIMEOUT');
+        timeoutErr.isAiTimeout = true;
+        throw timeoutErr;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onParentAbort);
     }
+  };
 
-    const { response, isJsonResponse, payload, crossOrigin } = attempt;
+  // Ordered candidate AI endpoints: primary resolved endpoint + Vercel serverless backup (if different)
+  const vercelFallbackUrl = `${DEFAULT_VERCEL_SCAN_ORIGIN.replace(/\/+$/, '')}/api/scan-document`;
+  const endpoints: Array<{ url: string; crossOrigin: boolean }> = [
+    { url: endpointUrl, crossOrigin: isCrossOrigin },
+  ];
+  const isAlreadyVercel =
+    endpointUrl === vercelFallbackUrl ||
+    (typeof window !== 'undefined' &&
+      !isCrossOrigin &&
+      window.location.origin.replace(/\/+$/, '') === DEFAULT_VERCEL_SCAN_ORIGIN.replace(/\/+$/, ''));
+  if (!isAlreadyVercel) {
+    endpoints.push({ url: vercelFallbackUrl, crossOrigin: true });
+  }
 
-    if (response.ok && payload?.ok && payload.data) {
-      const aiData = payload.data as Omit<ScannedDocumentResult, 'engine' | 'engineDetail' | 'agencySuggestions'>;
-      // Apply correction memory strictly to agency & summary only (never number/symbol/issued)
-      const correctedAiAgency = applyOcrCorrections(aiData.agency || '').text;
-      const correctedAiSummary = applyOcrCorrections(aiData.summary || '').text;
-      const resolvedAgency = resolveAgencyWithCatalog(
-        correctedAiAgency,
-        aiData.symbol || '',
-        options.knownAgencies,
-        options.symbolAgencyHints
-      );
-      return {
-        ...aiData,
-        agency: resolvedAgency.agency,
-        agencySuggestions: resolvedAgency.suggestions,
-        summary: correctedAiSummary,
-        engine: 'ai',
-        engineDetail: 'gemini',
-      };
+  let lastAttempt: Awaited<ReturnType<typeof postToAiEndpoint>> | null = null;
+  let lastNetworkError: any = null;
+
+  for (let idx = 0; idx < endpoints.length; idx++) {
+    const ep = endpoints[idx];
+    const hasBackup = idx + 1 < endpoints.length;
+    try {
+      const attempt = await postToAiEndpoint(ep.url, ep.crossOrigin);
+      lastAttempt = attempt;
+
+      if (attempt.response.ok && attempt.payload?.ok && attempt.payload.data) {
+        const aiData = attempt.payload.data as Omit<
+          ScannedDocumentResult,
+          'engine' | 'engineDetail' | 'agencySuggestions'
+        >;
+        // Apply correction memory strictly to agency & summary only (never number/symbol/issued)
+        let correctedAiAgency = aiData.agency || '';
+        let correctedAiSummary = aiData.summary || '';
+        try {
+          correctedAiAgency = applyOcrCorrections(correctedAiAgency).text;
+          correctedAiSummary = applyOcrCorrections(correctedAiSummary).text;
+        } catch {
+          // Non-fatal: keep raw Gemini AI text if local dictionary fails
+        }
+        const resolvedAgency = resolveAgencyWithCatalog(
+          correctedAiAgency,
+          aiData.symbol || '',
+          options.knownAgencies,
+          options.symbolAgencyHints
+        );
+        return {
+          ...aiData,
+          issued: normalizeAiIssuedDate(aiData.issued || ''),
+          agency: resolvedAgency.agency,
+          agencySuggestions: resolvedAgency.suggestions,
+          summary: correctedAiSummary,
+          engine: 'ai',
+          engineDetail: 'gemini',
+        };
+      }
+
+      // If this endpoint is unavailable/misconfigured and we still have a backup AI endpoint, try it before offline OCR
+      const canTryBackup =
+        hasBackup &&
+        (!attempt.isJsonResponse ||
+          [401, 404, 405, 500, 502, 503, 504].includes(attempt.response.status));
+      if (canTryBackup) {
+        options.onProgress?.('Đang chuyển sang máy chủ AI dự phòng (Gemini)...');
+        continue;
+      }
+      break;
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || options.signal?.aborted) {
+        throw err;
+      }
+      lastNetworkError = err;
+      if (hasBackup) {
+        options.onProgress?.('Đang chuyển sang máy chủ AI dự phòng (Gemini)...');
+        continue;
+      }
     }
+  }
 
+  if (lastAttempt) {
+    const { response, isJsonResponse, payload, crossOrigin } = lastAttempt;
     const rawErrMsg = String(payload?.error || '');
     const isAuthGateOrNonJsonCrossOrigin = crossOrigin && (!isJsonResponse || response.status === 401);
-    const isTransientUnavailable =
+    const isFallbackEligible =
       isAuthGateOrNonJsonCrossOrigin ||
       !isJsonResponse ||
-      [404, 405, 502, 503, 504].includes(response.status) ||
+      [404, 405, 429, 500, 502, 503, 504].includes(response.status) ||
       /\b503\b|UNAVAILABLE|high demand/i.test(rawErrMsg);
 
-    if (isTransientUnavailable) {
+    if (isFallbackEligible) {
       let reason: string;
       if (isAuthGateOrNonJsonCrossOrigin) {
         reason =
-          'Máy chủ AI trực tuyến đang yêu cầu đăng nhập/chưa bật công khai — đã tự động chuyển sang OCR trên máy.';
-      } else if (response.status === 503 || /\b503\b|UNAVAILABLE|high demand/i.test(rawErrMsg)) {
-        reason = 'Máy chủ AI đang quá tải tạm thời (503) — đã tự động chuyển sang OCR trên máy.';
+          'Máy chủ AI trực tuyến đang yêu cầu đăng nhập/chưa bật công khai — đã tự động chuyển sang OCR Kép trên máy.';
+      } else if (response.status === 429) {
+        reason = 'AI Gemini tạm vượt hạn mức lượt gọi (429) — đã tự động chuyển sang OCR Kép trên máy.';
+      } else if (response.status === 503 || response.status === 504 || /\b503\b|UNAVAILABLE|high demand/i.test(rawErrMsg)) {
+        reason = 'Máy chủ AI đang quá tải tạm thời (503) — đã tự động chuyển sang OCR Kép trên máy.';
       } else {
-        reason = `Máy chủ AI không khả dụng (mã ${response.status}) — đã tự động chuyển sang OCR trên máy.`;
+        reason = `Máy chủ AI tạm gián đoạn (mã ${response.status}) — đã tự động chuyển sang OCR Kép trên máy.`;
       }
       return scanWithHybridOfflineOcr(prepared, documentTypes, workFields, options, reason);
     }
@@ -1388,24 +1480,18 @@ export async function scanDocumentImage(
     throw new Error(
       rawErrMsg || `Lỗi máy chủ AI (${response.status}). Vui lòng thử lại hoặc chọn chế độ OCR trên máy.`
     );
-  } catch (err: any) {
-    if (err?.name === 'AbortError' || options.signal?.aborted) {
-      throw err;
-    }
-
-    if (
-      err instanceof TypeError ||
-      /failed to fetch|networkerror|load failed/i.test(String(err?.message || ''))
-    ) {
-      return scanWithHybridOfflineOcr(
-        prepared,
-        documentTypes,
-        workFields,
-        options,
-        'Không kết nối được máy chủ AI trực tuyến từ PWA — đã tự động chuyển sang OCR trên máy.'
-      );
-    }
-
-    throw err;
   }
+
+  if (
+    lastNetworkError?.isAiTimeout ||
+    lastNetworkError instanceof TypeError ||
+    /failed to fetch|networkerror|load failed/i.test(String(lastNetworkError?.message || ''))
+  ) {
+    const reason = lastNetworkError?.isAiTimeout
+      ? 'Máy chủ AI phản hồi quá chậm — đã tự động chuyển sang OCR Kép trên máy.'
+      : 'Không kết nối được máy chủ AI trực tuyến — đã tự động chuyển sang OCR Kép trên máy.';
+    return scanWithHybridOfflineOcr(prepared, documentTypes, workFields, options, reason);
+  }
+
+  throw lastNetworkError || new Error('Không thể nhận diện ảnh văn bản bằng AI lúc này.');
 }

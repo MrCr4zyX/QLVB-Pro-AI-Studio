@@ -227,57 +227,92 @@ async function startServer() {
         },
       };
 
-      // Primary model + automatic fallback model when primary hits temporary 503 high-demand spikes
-      const attempts: Array<{ model: string; useThinkingLow: boolean; delayMs: number }> = [
-        { model: 'gemini-4-hydrogen', useThinkingLow: true, delayMs: 0 },
-        { model: 'gemini-4-hydrogen', useThinkingLow: true, delayMs: 700 },
-        { model: 'gemini-3.1-flash-lite', useThinkingLow: false, delayMs: 300 },
+      const runWithTimeout = async <T,>(promise: Promise<T>, timeoutMs: number): Promise<T> => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          return await Promise.race([
+            promise,
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => {
+                const err: any = new Error('AI_ATTEMPT_TIMEOUT');
+                err.status = 504;
+                reject(err);
+              }, timeoutMs);
+            }),
+          ]);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      };
+
+      const parseModelJson = (raw: string): Record<string, any> => {
+        const stripped = raw
+          .trim()
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        return JSON.parse(stripped);
+      };
+
+      // Fast failover chain: immediately jump from primary model to gemini-3.1-flash-lite on 503/429/404/timeout
+      const attempts: Array<{ model: string; useThinkingLow: boolean; delayMs: number; timeoutMs: number }> = [
+        { model: 'gemini-4-hydrogen', useThinkingLow: true, delayMs: 0, timeoutMs: 10000 },
+        { model: 'gemini-3.1-flash-lite', useThinkingLow: false, delayMs: 150, timeoutMs: 12000 },
+        { model: 'gemini-3.1-flash-lite', useThinkingLow: false, delayMs: 500, timeoutMs: 10000 },
       ];
 
-      let responseText: string | undefined;
+      let parsed: Record<string, any> | null = null;
+      let modelUsed = '';
       let lastError: any = null;
 
       for (let i = 0; i < attempts.length; i++) {
-        const { model, useThinkingLow, delayMs } = attempts[i];
+        const { model, useThinkingLow, delayMs, timeoutMs } = attempts[i];
         if (delayMs > 0) {
           await new Promise((resolve) => setTimeout(resolve, delayMs));
         }
         try {
-          const response = await ai.models.generateContent({
-            model,
-            contents: { parts: [imagePart, { text: prompt }] },
-            config: useThinkingLow
-              ? {
-                  ...schemaConfig,
-                  thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-                }
-              : schemaConfig,
-          });
-          responseText = response.text;
+          const response = await runWithTimeout(
+            ai.models.generateContent({
+              model,
+              contents: { parts: [imagePart, { text: prompt }] },
+              config: useThinkingLow
+                ? {
+                    ...schemaConfig,
+                    thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+                  }
+                : schemaConfig,
+            }),
+            timeoutMs
+          );
+          const rawText = response.text?.trim();
+          if (!rawText) {
+            throw new Error('EMPTY_MODEL_RESPONSE');
+          }
+          parsed = parseModelJson(rawText);
+          modelUsed = model;
           break;
         } catch (err: any) {
           lastError = err;
           const status = extractErrorStatus(err);
-          const isSwitchable =
-            status === 404 ||
-            status === 429 ||
-            status === 500 ||
-            status === 503 ||
-            status === 504 ||
-            !status;
-          if (!isSwitchable) {
+          const msg = String(err?.message || '');
+          const isAuthError = status === 403 || (status === 400 && /API_KEY/i.test(msg));
+          if (isAuthError) {
             throw err;
+          }
+          // Skip duplicate retry of same model when 404/429
+          if ((status === 404 || status === 429) && attempts[i + 1]?.model === model) {
+            i++;
           }
         }
       }
 
-      if (!responseText) {
+      if (!parsed) {
         throw lastError || new Error('Không nhận được phản hồi từ AI.');
       }
 
-      const parsed = JSON.parse(responseText.trim());
       res.json({
         ok: true,
+        model: modelUsed,
         data: {
           issued: typeof parsed.issued === 'string' ? parsed.issued.trim() : '',
           number: typeof parsed.number === 'string' ? parsed.number.trim() : '',
@@ -308,7 +343,7 @@ async function startServer() {
         });
         return;
       }
-      if (status === 503 || status === 504) {
+      if (status === 503 || status === 504 || /TIMEOUT/i.test(msg)) {
         res.status(503).json({
           ok: false,
           error: 'Máy chủ AI đang quá tải tạm thời. Hệ thống sẽ tự chuyển sang OCR trên máy.',

@@ -74,7 +74,9 @@ function extractErrorStatus(err: any): number | undefined {
     // Ignore JSON parse failure
   }
   if (/\b503\b|UNAVAILABLE|high demand/i.test(msg)) return 503;
+  if (/\b504\b|TIMEOUT/i.test(msg)) return 504;
   if (/\b429\b|RESOURCE_EXHAUSTED/i.test(msg)) return 429;
+  if (/\b404\b|NOT_FOUND/i.test(msg)) return 404;
   if (/\b403\b|PERMISSION_DENIED/i.test(msg)) return 403;
   if (/\b400\b|API_KEY_INVALID/i.test(msg)) return 400;
   return undefined;
@@ -244,55 +246,92 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
       },
     };
 
-    const attempts: Array<{ model: string; useThinkingLow: boolean; delayMs: number }> = [
-      { model: 'gemini-4-hydrogen', useThinkingLow: true, delayMs: 0 },
-      { model: 'gemini-4-hydrogen', useThinkingLow: true, delayMs: 700 },
-      { model: 'gemini-3.1-flash-lite', useThinkingLow: false, delayMs: 300 },
+    const runWithTimeout = async <T,>(promise: Promise<T>, timeoutMs: number): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          promise,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              const err: any = new Error('AI_ATTEMPT_TIMEOUT');
+              err.status = 504;
+              reject(err);
+            }, timeoutMs);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+
+    const parseModelJson = (raw: string): Record<string, any> => {
+      const stripped = raw
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      return JSON.parse(stripped);
+    };
+
+    // Fast failover chain sized safely within Vercel's 30s maxDuration:
+    // immediately jump to gemini-3.1-flash-lite if gemini-4-hydrogen hits 503/429/404/timeout
+    const attempts: Array<{ model: string; useThinkingLow: boolean; delayMs: number; timeoutMs: number }> = [
+      { model: 'gemini-4-hydrogen', useThinkingLow: true, delayMs: 0, timeoutMs: 10000 },
+      { model: 'gemini-3.1-flash-lite', useThinkingLow: false, delayMs: 150, timeoutMs: 10000 },
+      { model: 'gemini-3.1-flash-lite', useThinkingLow: false, delayMs: 400, timeoutMs: 6000 },
     ];
 
-    let responseText: string | undefined;
+    let parsed: Record<string, any> | null = null;
+    let modelUsed = '';
     let lastError: any = null;
 
     for (let i = 0; i < attempts.length; i++) {
-      const { model, useThinkingLow, delayMs } = attempts[i];
+      const { model, useThinkingLow, delayMs, timeoutMs } = attempts[i];
       if (delayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
       try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: { parts: [imagePart, { text: prompt }] },
-          config: useThinkingLow
-            ? {
-                ...schemaConfig,
-                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-              }
-            : schemaConfig,
-        });
-        responseText = response.text;
+        const response = await runWithTimeout(
+          ai.models.generateContent({
+            model,
+            contents: { parts: [imagePart, { text: prompt }] },
+            config: useThinkingLow
+              ? {
+                  ...schemaConfig,
+                  thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+                }
+              : schemaConfig,
+          }),
+          timeoutMs
+        );
+        const rawText = response.text?.trim();
+        if (!rawText) {
+          throw new Error('EMPTY_MODEL_RESPONSE');
+        }
+        parsed = parseModelJson(rawText);
+        modelUsed = model;
         break;
       } catch (err: any) {
         lastError = err;
         const status = extractErrorStatus(err);
-        const canRetryOrFailover =
-          status === 404 || status === 429 || status === 500 || status === 503 || status === 504 || !status;
-        if (!canRetryOrFailover) {
+        const msg = String(err?.message || '');
+        const isAuthError = status === 403 || (status === 400 && /API_KEY/i.test(msg));
+        if (isAuthError) {
           throw err;
         }
-        // If quota/model-unavailable on primary model, skip duplicate retry and jump straight to fallback model
-        if ((status === 404 || status === 429) && i === 0 && attempts[1]?.model === model) {
+        if ((status === 404 || status === 429) && attempts[i + 1]?.model === model) {
           i++;
         }
       }
     }
 
-    if (!responseText) {
+    if (!parsed) {
       throw lastError || new Error('Không nhận được phản hồi từ AI.');
     }
 
-    const parsed = JSON.parse(responseText.trim());
     sendJson(res, 200, {
       ok: true,
+      model: modelUsed,
       data: {
         issued: typeof parsed.issued === 'string' ? parsed.issued.trim() : '',
         number: typeof parsed.number === 'string' ? parsed.number.trim() : '',
@@ -323,7 +362,7 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
       });
       return;
     }
-    if (status === 503 || status === 504) {
+    if (status === 503 || status === 504 || /TIMEOUT/i.test(msg)) {
       sendJson(res, 503, {
         ok: false,
         error: 'Máy chủ AI đang quá tải tạm thời. Hệ thống sẽ tự chuyển sang OCR trên máy.',
