@@ -2,8 +2,6 @@
 
 Ứng dụng **Quản lý văn bản & Theo dõi thời hạn báo cáo** tối ưu cho điện thoại (Android APK & PWA), hoạt động ngoại tuyến (offline-first) và đồng bộ file Excel hai chiều với phần mềm trên máy tính.
 
-- **Phiên bản Web / PWA:** https://mrcr4zyx.github.io/QLVB-Pro-AI-Studio/
-
 ---
 
 ## Tính năng chính
