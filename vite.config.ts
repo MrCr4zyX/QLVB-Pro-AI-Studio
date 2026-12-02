@@ -56,6 +56,50 @@ export default defineConfig(() => {
           clientsClaim: true,
           skipWaiting: true,
           navigateFallbackDenylist: [/^\/__\/auth\//, /^\/api\//],
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/onnxruntime-web@.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'qlvb-onnx-wasm-v1',
+                expiration: {
+                  maxEntries: 12,
+                  maxAgeSeconds: 365 * 24 * 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/huggingface\.co\/monkt\/paddleocr-onnx\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'qlvb-paddle-models-v1',
+                expiration: {
+                  maxEntries: 12,
+                  maxAgeSeconds: 365 * 24 * 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/(?:cdn\.jsdelivr\.net\/npm\/tesseract\.js|tessdata\.projectnaptha\.com)\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'qlvb-tesseract-ocr-v1',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 365 * 24 * 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
         },
         devOptions: {
           enabled: false,
@@ -68,6 +112,9 @@ export default defineConfig(() => {
         '@': path.resolve(import.meta.dirname, '.'),
       },
     },
+    optimizeDeps: {
+      exclude: ['onnxruntime-web'],
+    },
     build: {
       rollupOptions: {
         output: {
@@ -77,6 +124,7 @@ export default defineConfig(() => {
             if (id.includes('/node_modules/firebase/') || id.includes('/node_modules/@firebase/')) {
               return 'vendor-firebase';
             }
+            if (id.includes('/node_modules/onnxruntime-web/')) return 'vendor-onnx';
             if (id.includes('/node_modules/tesseract.js/')) return 'vendor-ocr';
             if (id.includes('/node_modules/lucide-react/')) return 'vendor-icons';
             if (

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Camera, Sparkles, CheckCircle2, AlertTriangle, X } from 'lucide-react';
-import type { ScanMode, ScanEngine } from '../../utils/documentScanner';
+import type { ScanMode, ScanEngine, ScanEngineDetail } from '../../utils/documentScanner';
 
 interface DocumentScanFeedbackProps {
   scanLoading: boolean;
@@ -9,11 +9,23 @@ interface DocumentScanFeedbackProps {
   scanPreviewUrl: string | null;
   scanSuccessMsg: string | null;
   scanEngineUsed: ScanEngine | null;
+  scanEngineDetail?: ScanEngineDetail | null;
   scanFallbackNotice: string | null;
   scanError: string | null;
   onCancelScan: () => void;
   onDismissSuccess: () => void;
   onDismissError: () => void;
+}
+
+function getEngineBadgeLabel(
+  engine: ScanEngine | null,
+  detail?: ScanEngineDetail | null
+): string {
+  if (engine !== 'offline') return 'AI trực tuyến (Gemini)';
+  if (detail === 'paddle-tesseract') return 'OCR Lai (PaddleOCR + Tesseract)';
+  if (detail === 'paddle-onnx') return 'PaddleOCR ONNX';
+  if (detail === 'tesseract') return 'OCR máy (Tesseract)';
+  return 'OCR trên máy';
 }
 
 export const DocumentScanFeedback: React.FC<DocumentScanFeedbackProps> = ({
@@ -23,6 +35,7 @@ export const DocumentScanFeedback: React.FC<DocumentScanFeedbackProps> = ({
   scanPreviewUrl,
   scanSuccessMsg,
   scanEngineUsed,
+  scanEngineDetail,
   scanFallbackNotice,
   scanError,
   onCancelScan,
@@ -46,7 +59,7 @@ export const DocumentScanFeedback: React.FC<DocumentScanFeedbackProps> = ({
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
               <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <span>{scanMode === 'offline' ? 'Đang quét OCR trên máy...' : 'Đang nhận diện văn bản...'}</span>
+              <span>{scanMode === 'offline' ? 'Đang quét OCR Lai trên máy...' : 'Đang nhận diện văn bản...'}</span>
             </div>
             <p className="text-[11px] text-indigo-700/90 truncate">
               {scanStatusText}
@@ -84,7 +97,7 @@ export const DocumentScanFeedback: React.FC<DocumentScanFeedbackProps> = ({
                     : 'bg-emerald-200/80 text-emerald-900'
                 }`}
               >
-                {scanEngineUsed === 'offline' ? 'OCR trên máy' : 'AI trực tuyến'}
+                {getEngineBadgeLabel(scanEngineUsed, scanEngineDetail)}
               </span>
               <span className="text-[11px] font-medium leading-snug">{scanSuccessMsg}</span>
             </div>

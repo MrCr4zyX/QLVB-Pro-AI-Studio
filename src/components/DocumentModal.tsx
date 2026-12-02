@@ -18,7 +18,7 @@ import {
   daysInMonth,
 } from '../utils/dateUtils';
 import { ATTACHMENT_PREFIX, getAttachment, saveAttachment, openAttachment, chooseAttachmentFolder } from '../services/attachmentService';
-import { prepareImageForScan, scanDocumentImage, ScanMode, ScanEngine } from '../utils/documentScanner';
+import { prepareImageForScan, scanDocumentImage, ScanMode, ScanEngine, ScanEngineDetail } from '../utils/documentScanner';
 import { showToast } from './AppFeedback';
 import { HistoryCombo } from './document-modal/HistoryCombo';
 import { DocumentScanFeedback } from './document-modal/DocumentScanFeedback';
@@ -91,6 +91,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanSuccessMsg, setScanSuccessMsg] = useState<string | null>(null);
   const [scanEngineUsed, setScanEngineUsed] = useState<ScanEngine | null>(null);
+  const [scanEngineDetail, setScanEngineDetail] = useState<ScanEngineDetail | null>(null);
   const [scanFallbackNotice, setScanFallbackNotice] = useState<string | null>(null);
   const [scanAgencySuggestions, setScanAgencySuggestions] = useState<string[]>([]);
   const [highlightedFields, setHighlightedFields] = useState<Record<string, boolean>>({});
@@ -261,6 +262,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
       setScanError(null);
       setScanSuccessMsg(null);
       setScanEngineUsed(null);
+      setScanEngineDetail(null);
       setScanFallbackNotice(null);
       setScanAgencySuggestions([]);
       setHighlightedFields({});
@@ -301,6 +303,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
       setScanError(null);
       setScanSuccessMsg(null);
       setScanEngineUsed(null);
+      setScanEngineDetail(null);
       setScanFallbackNotice(null);
       setScanAgencySuggestions([]);
       setScanStatusText('Đang tối ưu hình ảnh...');
@@ -420,6 +423,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
             setHighlightedFields({});
           }, 3200);
           setScanEngineUsed(result.engine);
+          setScanEngineDetail(result.engineDetail || null);
           setScanFallbackNotice(result.fallbackNotice || null);
           setScanSuccessMsg(
             `Đã tự điền: ${filledLabels.join(', ')}. Vui lòng kiểm tra lại trước khi lưu.`
@@ -860,8 +864,8 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                     </div>
                     <p className="text-[10px] text-slate-500 leading-snug px-0.5">
                       {scanMode === 'auto'
-                        ? 'Ưu tiên AI khi có mạng, tự động chuyển OCR trên máy khi offline. Hỗ trợ Ctrl+V.'
-                        : 'Chạy OCR trực tiếp trên thiết bị, không gửi ảnh ra mạng (lần đầu tải gói tiếng Việt).'}
+                        ? 'Ưu tiên Gemini AI khi có mạng, tự chuyển OCR Lai (PaddleOCR ONNX + Tesseract) khi offline. Hỗ trợ Ctrl+V.'
+                        : 'Chạy OCR Lai (PaddleOCR ONNX + Tesseract) ngay trên thiết bị, không gửi ảnh ra mạng (lần đầu tải & lưu offline).'}
                     </p>
                   </div>
                 </div>
@@ -886,6 +890,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
           scanPreviewUrl={scanPreviewUrl}
           scanSuccessMsg={scanSuccessMsg}
           scanEngineUsed={scanEngineUsed}
+          scanEngineDetail={scanEngineDetail}
           scanFallbackNotice={scanFallbackNotice}
           scanError={scanError}
           onCancelScan={handleCancelScan}

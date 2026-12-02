@@ -1,7 +1,9 @@
 import { searchKey } from './dateUtils';
 import { OAUTH_REDIRECT_ORIGIN } from '../config/oauthConfig';
+import { preprocessDocumentImage } from './ocrImageProcessor';
 
 export type ScanEngine = 'ai' | 'offline';
+export type ScanEngineDetail = 'gemini' | 'paddle-tesseract' | 'paddle-onnx' | 'tesseract';
 export type ScanMode = 'auto' | 'offline';
 
 export interface SymbolAgencyHint {
@@ -19,6 +21,7 @@ export interface ScannedDocumentResult {
   summary: string;
   workFields: string[];
   engine: ScanEngine;
+  engineDetail?: ScanEngineDetail;
   fallbackNotice?: string;
 }
 
@@ -148,135 +151,8 @@ export async function prepareImageForScan(file: File | Blob): Promise<PreparedSc
   });
 }
 
-interface PreprocessedRegions {
-  fullUrl: string;
-  leftHeaderUrl: string;
-  rightHeaderUrl: string;
-}
-
-/**
- * Local adaptive shadow-removal + contrast normalization for phone camera photos of paper documents.
- * Strictly isolates the top header band (excluding body citations like "Căn cứ ... ngày 15/9/2025" and camera watermarks)
- * into clean Left (Agency, Số, V/v) and Right (Quốc hiệu, Địa danh ngày tháng năm) crops.
- */
-async function preprocessRegionsForOfflineOcr(previewUrl: string): Promise<PreprocessedRegions> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const minTargetWidth = 1400;
-        const maxTargetWidth = 2000;
-        let width = img.naturalWidth;
-        let height = img.naturalHeight;
-        if (width < minTargetWidth) {
-          const scale = Math.min(2.2, minTargetWidth / width);
-          width = Math.round(width * scale);
-          height = Math.round(height * scale);
-        } else if (width > maxTargetWidth) {
-          const scale = maxTargetWidth / width;
-          width = Math.round(width * scale);
-          height = Math.round(height * scale);
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) {
-          resolve({ fullUrl: previewUrl, leftHeaderUrl: previewUrl, rightHeaderUrl: previewUrl });
-          return;
-        }
-
-        ctx.drawImage(img, 0, 0, width, height);
-        const srcData = ctx.getImageData(0, 0, width, height);
-
-        // Estimate smooth local illumination/shadow background via low-res downsample + bilinear upsample
-        const bgW = Math.max(16, Math.round(width / 32));
-        const bgH = Math.max(8, Math.round(height / 32));
-        const smallCanvas = document.createElement('canvas');
-        smallCanvas.width = bgW;
-        smallCanvas.height = bgH;
-        const smallCtx = smallCanvas.getContext('2d');
-        const bgCanvas = document.createElement('canvas');
-        bgCanvas.width = width;
-        bgCanvas.height = height;
-        const bgCtx = bgCanvas.getContext('2d', { willReadFrequently: true });
-
-        let bgPixels: Uint8ClampedArray | null = null;
-        if (smallCtx && bgCtx) {
-          smallCtx.imageSmoothingEnabled = true;
-          smallCtx.drawImage(canvas, 0, 0, bgW, bgH);
-          bgCtx.imageSmoothingEnabled = true;
-          bgCtx.drawImage(smallCanvas, 0, 0, width, height);
-          bgPixels = bgCtx.getImageData(0, 0, width, height).data;
-        }
-
-        const data = srcData.data;
-        for (let i = 0; i < data.length; i += 4) {
-          const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-          let val = gray;
-          if (bgPixels) {
-            const bgGray = Math.max(
-              36,
-              0.299 * bgPixels[i] + 0.587 * bgPixels[i + 1] + 0.114 * bgPixels[i + 2]
-            );
-            val = Math.min(255, (gray / bgGray) * 246);
-          }
-          let enhanced: number;
-          if (val >= 224) {
-            enhanced = 255;
-          } else if (val <= 95) {
-            enhanced = Math.max(0, val * 0.55);
-          } else {
-            enhanced = ((val - 95) / (224 - 95)) * 203 + 52;
-          }
-          data[i] = enhanced;
-          data[i + 1] = enhanced;
-          data[i + 2] = enhanced;
-          data[i + 3] = 255;
-        }
-        ctx.putImageData(srcData, 0, 0);
-
-        const fullUrl = canvas.toDataURL('image/png');
-
-        // Determine header crop height based on aspect ratio:
-        // - Ultra-wide cropped header strip (aspect > 2.2): keep full height
-        // - Landscape document photo (aspect 1.1..2.2, e.g. 16:9): top 56% covers Agency/Số/V/v/Date and cuts out "Căn cứ..." body & bottom timestamp!
-        // - Portrait full A4 page (aspect < 1.1): top 46% covers the full header block
-        const aspect = width / Math.max(1, height);
-        const headerHeightRatio = aspect > 2.2 ? 1.0 : aspect >= 1.1 ? 0.56 : 0.46;
-        const headerHeight = Math.round(height * headerHeightRatio);
-
-        const cropRegion = (xRatio: number, wRatio: number, hPx: number): string => {
-          const sx = Math.round(width * xRatio);
-          const sw = Math.round(width * wRatio);
-          const pad = 24;
-          const c = document.createElement('canvas');
-          c.width = sw + pad * 2;
-          c.height = hPx + pad * 2;
-          const cCtx = c.getContext('2d');
-          if (!cCtx) return fullUrl;
-          cCtx.fillStyle = '#ffffff';
-          cCtx.fillRect(0, 0, c.width, c.height);
-          cCtx.drawImage(canvas, sx, 0, sw, hPx, pad, pad, sw, hPx);
-          return c.toDataURL('image/png');
-        };
-
-        // Left header column (0% -> 55%): Agency, Số/Ký hiệu, V/v trích yếu
-        const leftHeaderUrl = cropRegion(0, 0.55, headerHeight);
-        // Right header column (45% -> 99%): Quốc hiệu, Địa danh ngày tháng năm (strictly top header band!)
-        const rightHeaderUrl = cropRegion(0.45, 0.54, headerHeight);
-
-        resolve({ fullUrl, leftHeaderUrl, rightHeaderUrl });
-      } catch {
-        resolve({ fullUrl: previewUrl, leftHeaderUrl: previewUrl, rightHeaderUrl: previewUrl });
-      }
-    };
-    img.onerror = () =>
-      resolve({ fullUrl: previewUrl, leftHeaderUrl: previewUrl, rightHeaderUrl: previewUrl });
-    img.src = previewUrl;
-  });
-}
+// Image preprocessing (auto-crop, auto-deskew, shadow removal, unsharp sharpening, smart 2-column split)
+// is implemented in ./ocrImageProcessor.ts.
 
 const PRESERVED_ACRONYMS = new Set([
   'BCA', 'UBND', 'HĐND', 'HDND', 'CSCĐ', 'CSCD', 'K02', 'CAT', 'CAH', 'CAP',
@@ -911,10 +787,184 @@ function parseVietnameseDocumentText(
   };
 }
 
+type ParsedDocumentMeta = Omit<ScannedDocumentResult, 'engine' | 'engineDetail' | 'fallbackNotice'>;
+
+function scoreVietnameseTextQuality(text: string): number {
+  const cleaned = text.trim();
+  if (!cleaned) return 0;
+  const accentedVi = (
+    cleaned.match(
+      /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵĂÂĐÊÔƠƯÀÁẢÃẠẰẮẲẴẶẦẤẨẪẬÈÉẺẼẸỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌỒỐỔỖỘỜỚỞỠỢÙÚỦŨỤỪỨỬỮỰỲÝỶỸỴ]/g
+    ) || []
+  ).length;
+  const letters = (cleaned.match(/[A-Za-zÀ-ỹ]/g) || []).length;
+  const garbage = (cleaned.match(/[^A-Za-zÀ-ỹ0-9\s.,:/\-()"'–]/g) || []).length;
+  const words = cleaned.split(/\s+/).filter((w) => /[A-Za-zÀ-ỹ]{2,}/.test(w)).length;
+  return words * 2.2 + accentedVi * 2.5 + Math.min(letters, 180) * 0.15 - garbage * 3.5;
+}
+
+function scoreDocumentNumber(num: string): number {
+  const s = num.trim();
+  if (!s) return 0;
+  if (/^\d{1,5}$/.test(s)) return 10;
+  if (/^\d{1,5}[A-Z]?$/i.test(s)) return 8;
+  if (/\d/.test(s) && s.length <= 12) return 5;
+  return 1;
+}
+
+function scoreDocumentSymbol(sym: string): number {
+  const s = sym.trim();
+  if (!s) return 0;
+  let score = 0;
+  if (/^[A-ZĐ0-9]{1,6}(?:-[A-ZĐ0-9]{1,10}){1,4}$/i.test(s)) score += 10;
+  else if (/^[A-ZĐ0-9\-/]{2,20}$/i.test(s)) score += 6;
+  if (SYMBOL_TYPE_MAP.some(([re]) => re.test(s))) score += 4;
+  if (/[Đđ]/.test(s)) score += 1.5; // Vietnamese Đ preserved (e.g. QĐ, NĐ, CSCĐ)
+  return score;
+}
+
 /**
- * Runs on-device Vietnamese OCR via lazy-loaded Tesseract.js with shadow removal & 2-column header splitting.
+ * Combines field-level predictions from:
+ * - Tesseract.js `vie` (running on PaddleOCR DB-Net cropped clean line strips — strongest on full Vietnamese stacked diacritics)
+ * - PaddleOCR ONNX PP-OCRv5 (strongest on crisp digits, codes, italic header dates, and 2-column spatial layout)
  */
-async function scanWithOfflineTesseract(
+function fuseHybridOcrResults(
+  tessParsed: ParsedDocumentMeta | null,
+  paddleParsed: ParsedDocumentMeta | null,
+  documentTypes: string[],
+  workFields: string[],
+  knownAgencies: string[] = [],
+  symbolAgencyHints: SymbolAgencyHint[] = []
+): ParsedDocumentMeta {
+  if (!tessParsed && paddleParsed) return paddleParsed;
+  if (tessParsed && !paddleParsed) return tessParsed;
+  if (!tessParsed && !paddleParsed) {
+    return {
+      issued: '',
+      number: '',
+      symbol: '',
+      agency: '',
+      agencySuggestions: [],
+      documentType: '',
+      summary: '',
+      workFields: [],
+    };
+  }
+
+  const t = tessParsed!;
+  const p = paddleParsed!;
+
+  // 1. Number & Symbol: PaddleOCR excels at digits & crisp alphanumeric codes; Tesseract preserves Vietnamese Đ (QĐ, NĐ)
+  const pNumScore = scoreDocumentNumber(p.number);
+  const tNumScore = scoreDocumentNumber(t.number);
+  const number = pNumScore > tNumScore ? p.number : t.number || p.number;
+
+  const pSymScore = scoreDocumentSymbol(p.symbol);
+  const tSymScore = scoreDocumentSymbol(t.symbol);
+  const symbol = tSymScore >= pSymScore ? t.symbol || p.symbol : p.symbol || t.symbol;
+
+  // 2. Issued Date: Prefer valid header date; PaddleOCR is slightly preferred on italic numeric date lines when both differ
+  let issued = '';
+  if (p.issued && !t.issued) issued = p.issued;
+  else if (t.issued && !p.issued) issued = t.issued;
+  else if (t.issued && p.issued) {
+    // If both exist, prefer Tesseract when Vietnamese date parsing succeeded cleanly, unless Paddle matches standard year
+    issued = t.issued === p.issued ? t.issued : p.issued;
+  }
+
+  // 3. Summary: Prefer full Vietnamese diacritic richness (Tesseract on Paddle-cropped strips usually wins decisively)
+  const tSumScore = scoreVietnameseTextQuality(t.summary);
+  const pSumScore = scoreVietnameseTextQuality(p.summary);
+  const summary =
+    t.summary && (tSumScore >= pSumScore * 0.85 || !p.summary)
+      ? t.summary
+      : p.summary || t.summary;
+
+  // 4. Agency: Re-resolve both candidates against knownAgencies + symbolAgencyHints for maximum accuracy
+  const tResolved = resolveAgencyWithCatalog(t.agency, symbol, knownAgencies, symbolAgencyHints);
+  const pResolved = resolveAgencyWithCatalog(p.agency, symbol, knownAgencies, symbolAgencyHints);
+
+  const tExactKnown = knownAgencies.some((a) => searchKey(a) === searchKey(tResolved.agency));
+  const pExactKnown = knownAgencies.some((a) => searchKey(a) === searchKey(pResolved.agency));
+
+  let agency = tResolved.agency || pResolved.agency;
+  if (!tExactKnown && pExactKnown) {
+    agency = pResolved.agency;
+  } else if (!tExactKnown && !pExactKnown) {
+    agency =
+      scoreVietnameseTextQuality(tResolved.agency) >= scoreVietnameseTextQuality(pResolved.agency)
+        ? tResolved.agency || pResolved.agency
+        : pResolved.agency || tResolved.agency;
+  }
+
+  const agencySuggestions: string[] = [];
+  for (const cand of [...tResolved.suggestions, ...pResolved.suggestions]) {
+    if (!cand) continue;
+    if (!agencySuggestions.some((s) => searchKey(s) === searchKey(cand))) {
+      agencySuggestions.push(cand);
+    }
+    if (agencySuggestions.length >= 4) break;
+  }
+
+  // 5. Document Type: Derive from fused symbol first, then Tesseract / Paddle heading detection
+  let documentType = '';
+  if (symbol) {
+    for (const [regex, typeName] of SYMBOL_TYPE_MAP) {
+      if (regex.test(symbol)) {
+        documentType = typeName;
+        break;
+      }
+    }
+  }
+  if (!documentType) {
+    documentType = t.documentType || p.documentType;
+  }
+  if (documentType && documentTypes.length > 0) {
+    const target = searchKey(documentType);
+    const exact =
+      documentTypes.find((dt) => searchKey(dt) === target) ||
+      documentTypes.find((dt) => searchKey(dt).includes(target) || target.includes(searchKey(dt)));
+    if (exact) documentType = exact;
+  }
+
+  // 6. Work Fields: Merge & re-check against fused summary
+  const mergedFields: string[] = [];
+  for (const f of [...t.workFields, ...p.workFields]) {
+    if (!mergedFields.includes(f)) mergedFields.push(f);
+    if (mergedFields.length >= 2) break;
+  }
+  if (mergedFields.length < 2 && summary) {
+    for (const item of WORK_FIELD_KEYWORDS) {
+      if (item.patterns.some((pat) => pat.test(summary))) {
+        const valid = workFields.find((wf) => searchKey(wf) === searchKey(item.field));
+        if (valid && !mergedFields.includes(valid)) {
+          mergedFields.push(valid);
+        }
+      }
+      if (mergedFields.length >= 2) break;
+    }
+  }
+
+  return {
+    issued,
+    number,
+    symbol,
+    agency,
+    agencySuggestions,
+    documentType,
+    summary,
+    workFields: mergedFields,
+  };
+}
+
+/**
+ * Runs on-device hybrid OCR pipeline:
+ * 1) Upgraded image preprocessing (auto border crop, ±7° auto-deskew, shadow removal, unsharp sharpening, smart 2-column split)
+ * 2) Lazy-loaded PaddleOCR + ONNX Runtime (DB-Net text-line detection + PP-OCRv5 recognition + clean box strip cropping)
+ * 3) Lazy-loaded Tesseract.js `vie` running on Paddle-cropped clean strips (or smart-split regions if ONNX unavailable offline)
+ * 4) Field-level fusion combining PaddleOCR precision (layout/numbers/dates) with Tesseract.js Vietnamese diacritics
+ */
+async function scanWithHybridOfflineOcr(
   prepared: PreparedScanImage,
   documentTypes: string[],
   workFields: string[],
@@ -925,74 +975,172 @@ async function scanWithOfflineTesseract(
     throw new DOMException('Aborted', 'AbortError');
   }
 
-  options.onProgress?.('Đang khử bóng mờ & tách bố cục 2 cột đầu trang...');
-  const regions = await preprocessRegionsForOfflineOcr(prepared.previewUrl);
+  options.onProgress?.('Đang căn thẳng trang, khử bóng mờ & làm nét chữ...');
+  const processed = await preprocessDocumentImage(prepared.previewUrl);
 
   if (options.signal?.aborted) {
     throw new DOMException('Aborted', 'AbortError');
   }
 
-  const { createWorker } = await import('tesseract.js');
+  // Stage A: Try lazy-loaded PaddleOCR + ONNX Runtime Web
+  let paddleResult: Awaited<ReturnType<typeof import('./paddleOnnxOcr')['runPaddleOnnxOcr']>> = null;
+  let paddleParsed: ParsedDocumentMeta | null = null;
+  try {
+    const { runPaddleOnnxOcr } = await import('./paddleOnnxOcr');
+    paddleResult = await runPaddleOnnxOcr(processed.enhancedCanvas, processed.ocrCanvas, {
+      signal: options.signal,
+      onProgress: options.onProgress,
+      columnSplitRatio: processed.columnSplitRatio,
+      headerHeightRatio: processed.headerHeightRatio,
+    });
+    if (paddleResult) {
+      paddleParsed = parseVietnameseDocumentText(
+        paddleResult.fullText,
+        paddleResult.leftHeaderText,
+        paddleResult.rightHeaderText,
+        documentTypes,
+        workFields,
+        options.knownAgencies,
+        options.symbolAgencyHints
+      );
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || options.signal?.aborted) {
+      throw err;
+    }
+    // Non-fatal: gracefully proceed with enhanced Tesseract.js (e.g. first-time offline without cached ONNX weights)
+    paddleResult = null;
+    paddleParsed = null;
+  }
 
-  let currentPhaseLabel = 'OCR máy [1/3]: Đọc Cơ quan, Số VB & Trích yếu';
-  const worker = await createWorker('vie', 1, {
-    logger: (m: { status?: string; progress?: number }) => {
-      if (options.signal?.aborted) return;
-      const pct = typeof m.progress === 'number' ? Math.round(m.progress * 100) : 0;
-      if (m.status === 'loading language traineddata') {
-        options.onProgress?.(`Đang tải gói tiếng Việt cho OCR máy (${pct}%)...`);
-      } else if (m.status === 'recognizing text') {
-        options.onProgress?.(`${currentPhaseLabel} (${pct}%)...`);
-      } else if (m.status === 'initializing api' || m.status === 'loading tesseract core') {
-        options.onProgress?.('Đang chuẩn bị bộ máy OCR offline...');
-      }
-    },
-  });
+  if (options.signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
 
-  const abortHandler = () => {
-    worker.terminate().catch(() => {});
-  };
-  options.signal?.addEventListener('abort', abortHandler, { once: true });
+  // Stage B: Run lazy-loaded Tesseract.js `vie` on PaddleOCR DB-Net cropped strips (when available)
+  // or on smart-split preprocessed regions (fallback).
+  let tessParsed: ParsedDocumentMeta | null = null;
+  let tesseractUsed = false;
 
   try {
-    currentPhaseLabel = 'OCR máy [1/3]: Đọc Cơ quan, Số VB & Trích yếu';
-    const leftRes = await worker.recognize(regions.leftHeaderUrl);
-    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
-    currentPhaseLabel = 'OCR máy [2/3]: Đọc Ngày ban hành (góc phải đầu trang)';
-    const rightRes = await worker.recognize(regions.rightHeaderUrl);
-    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
-    currentPhaseLabel = 'OCR máy [3/3]: Tổng hợp toàn trang';
-    const fullRes = await worker.recognize(regions.fullUrl);
-    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
-    const parsed = parseVietnameseDocumentText(
-      fullRes.data.text || '',
-      leftRes.data.text || '',
-      rightRes.data.text || '',
-      documentTypes,
-      workFields,
-      options.knownAgencies,
-      options.symbolAgencyHints
+    const { createWorker } = await import('tesseract.js');
+    const usingPaddleCrops = Boolean(
+      paddleResult && (paddleResult.leftStripDataUrl || paddleResult.rightStripDataUrl)
     );
+    const prefixLabel = usingPaddleCrops ? 'OCR Lai (Tesseract + Paddle)' : 'OCR máy (Tesseract)';
 
-    return {
-      ...parsed,
-      engine: 'offline',
-      fallbackNotice,
+    let currentPhaseLabel = `${prefixLabel} [1/3]: Đọc Cơ quan, Số VB & Trích yếu`;
+    const worker = await createWorker('vie', 1, {
+      logger: (m: { status?: string; progress?: number }) => {
+        if (options.signal?.aborted) return;
+        const pct = typeof m.progress === 'number' ? Math.round(m.progress * 100) : 0;
+        if (m.status === 'loading language traineddata') {
+          options.onProgress?.(`Đang tải gói tiếng Việt cho OCR máy (${pct}%)...`);
+        } else if (m.status === 'recognizing text') {
+          options.onProgress?.(`${currentPhaseLabel} (${pct}%)...`);
+        } else if (m.status === 'initializing api' || m.status === 'loading tesseract core') {
+          options.onProgress?.('Đang khởi tạo bộ đọc tiếng Việt (Tesseract)...');
+        }
+      },
+    });
+
+    const abortHandler = () => {
+      worker.terminate().catch(() => {});
     };
-  } finally {
-    options.signal?.removeEventListener('abort', abortHandler);
-    await worker.terminate().catch(() => {});
+    options.signal?.addEventListener('abort', abortHandler, { once: true });
+
+    try {
+      const leftTarget = paddleResult?.leftStripDataUrl || processed.leftHeaderUrl;
+      const rightTarget = paddleResult?.rightStripDataUrl || processed.rightHeaderUrl;
+      const bodyTarget = paddleResult?.bodyStripDataUrl || processed.fullUrl;
+
+      currentPhaseLabel = `${prefixLabel} [1/3]: Đọc Cơ quan, Số VB & Trích yếu`;
+      const leftRes = await worker.recognize(leftTarget);
+      if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+      currentPhaseLabel = `${prefixLabel} [2/3]: Đọc Ngày ban hành (góc phải)`;
+      const rightRes = await worker.recognize(rightTarget);
+      if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+      currentPhaseLabel = `${prefixLabel} [3/3]: Đọc Tiêu đề & Trích yếu tiếng Việt`;
+      const bodyRes = await worker.recognize(bodyTarget);
+      if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+      const combinedFullText = paddleResult?.bodyStripDataUrl
+        ? [leftRes.data.text || '', rightRes.data.text || '', bodyRes.data.text || '']
+            .filter(Boolean)
+            .join('\n')
+        : bodyRes.data.text || '';
+
+      tessParsed = parseVietnameseDocumentText(
+        combinedFullText,
+        leftRes.data.text || '',
+        rightRes.data.text || '',
+        documentTypes,
+        workFields,
+        options.knownAgencies,
+        options.symbolAgencyHints
+      );
+      tesseractUsed = true;
+    } finally {
+      options.signal?.removeEventListener('abort', abortHandler);
+      await worker.terminate().catch(() => {});
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || options.signal?.aborted) {
+      throw err;
+    }
+    // If Tesseract fails (e.g. offline before vie.traineddata cached) but PaddleOCR succeeded, still return PaddleOCR result!
+    if (!paddleParsed) {
+      throw err;
+    }
   }
+
+  const fused = fuseHybridOcrResults(
+    tessParsed,
+    paddleParsed,
+    documentTypes,
+    workFields,
+    options.knownAgencies,
+    options.symbolAgencyHints
+  );
+
+  const engineDetail: ScanEngineDetail =
+    paddleParsed && tesseractUsed
+      ? 'paddle-tesseract'
+      : paddleParsed
+        ? 'paddle-onnx'
+        : 'tesseract';
+
+  // Append subtle preprocessing diagnostics (deskew/auto-crop) to fallbackNotice for user transparency
+  const preprocessHints: string[] = [];
+  if (processed.wasAutoCropped) preprocessHints.push('tự cắt viền nền');
+  if (Math.abs(processed.skewAngle) >= 0.45) {
+    preprocessHints.push(`căn thẳng ${Math.abs(processed.skewAngle).toFixed(1)}°`);
+  }
+  const preprocessSuffix =
+    preprocessHints.length > 0 ? ` (Đã ${preprocessHints.join(', ')}).` : '';
+
+  const engineNote =
+    engineDetail === 'paddle-tesseract'
+      ? `Kết hợp PaddleOCR ONNX + Tesseract tiếng Việt${preprocessSuffix}`
+      : engineDetail === 'paddle-onnx'
+        ? `PaddleOCR ONNX trên máy${preprocessSuffix}`
+        : `Tesseract tiếng Việt tăng cường${preprocessSuffix}`;
+
+  return {
+    ...fused,
+    engine: 'offline',
+    engineDetail,
+    fallbackNotice: fallbackNotice ? `${fallbackNotice} ${engineNote}` : engineNote,
+  };
 }
 
 /**
- * Hybrid document scanner:
- * 1) Uses server-side Gemini AI when online and an AI backend endpoint is available.
- * 2) Automatically falls back to lazy-loaded on-device Tesseract.js OCR when offline,
- *    on static PWA (GitHub Pages) / APK without a backend URL, or when AI backend is unavailable/overloaded (404/405/502/503/504).
+ * Hybrid 3-tier document scanner:
+ * 1) Primary Online Engine: Server-side Gemini AI when online and an AI backend endpoint is available.
+ * 2) Upgraded Image Preprocessing + Hybrid Offline OCR (PaddleOCR ONNX + Tesseract.js `vie` fusion)
+ *    when offline, in offline mode, or when AI backend is unavailable/overloaded (404/405/502/503/504).
  */
 export async function scanDocumentImage(
   prepared: PreparedScanImage,
@@ -1005,7 +1153,7 @@ export async function scanDocumentImage(
   const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
   if (mode === 'offline') {
-    return scanWithOfflineTesseract(
+    return scanWithHybridOfflineOcr(
       prepared,
       documentTypes,
       workFields,
@@ -1015,7 +1163,7 @@ export async function scanDocumentImage(
   }
 
   if (isOffline) {
-    return scanWithOfflineTesseract(
+    return scanWithHybridOfflineOcr(
       prepared,
       documentTypes,
       workFields,
@@ -1024,7 +1172,7 @@ export async function scanDocumentImage(
     );
   }
 
-  options.onProgress?.('AI trực tuyến đang phân tích số văn bản, ngày ban hành, trích yếu...');
+  options.onProgress?.('AI trực tuyến (Gemini) đang phân tích số văn bản, ngày ban hành, trích yếu...');
 
   const requestBody = JSON.stringify({
     imageBase64: prepared.base64,
@@ -1064,7 +1212,7 @@ export async function scanDocumentImage(
     const { response, isJsonResponse, payload, crossOrigin } = attempt;
 
     if (response.ok && payload?.ok && payload.data) {
-      const aiData = payload.data as Omit<ScannedDocumentResult, 'engine' | 'agencySuggestions'>;
+      const aiData = payload.data as Omit<ScannedDocumentResult, 'engine' | 'engineDetail' | 'agencySuggestions'>;
       const resolvedAgency = resolveAgencyWithCatalog(
         aiData.agency || '',
         aiData.symbol || '',
@@ -1076,6 +1224,7 @@ export async function scanDocumentImage(
         agency: resolvedAgency.agency,
         agencySuggestions: resolvedAgency.suggestions,
         engine: 'ai',
+        engineDetail: 'gemini',
       };
     }
 
@@ -1097,7 +1246,7 @@ export async function scanDocumentImage(
       } else {
         reason = `Máy chủ AI không khả dụng (mã ${response.status}) — đã tự động chuyển sang OCR trên máy.`;
       }
-      return scanWithOfflineTesseract(prepared, documentTypes, workFields, options, reason);
+      return scanWithHybridOfflineOcr(prepared, documentTypes, workFields, options, reason);
     }
 
     throw new Error(
@@ -1112,7 +1261,7 @@ export async function scanDocumentImage(
       err instanceof TypeError ||
       /failed to fetch|networkerror|load failed/i.test(String(err?.message || ''))
     ) {
-      return scanWithOfflineTesseract(
+      return scanWithHybridOfflineOcr(
         prepared,
         documentTypes,
         workFields,
