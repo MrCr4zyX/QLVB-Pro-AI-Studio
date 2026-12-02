@@ -18,6 +18,7 @@ import {
   Code2,
   Share2,
   ClipboardPaste,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { AppDataState } from '../../types';
 import {
@@ -79,6 +80,10 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
   const [secretInput, setSecretInput] = useState(() => loadGoogleSheetsConfig().secret);
   const [showSecret, setShowSecret] = useState(false);
   const [pullOverwrite, setPullOverwrite] = useState(false);
+  const [showConfigPanel, setShowConfigPanel] = useState(() => {
+    const initial = loadGoogleSheetsConfig();
+    return !(isValidAppsScriptUrl(initial.webAppUrl) && initial.secret.trim().length > 0);
+  });
   const [showGuide, setShowGuide] = useState(() => !loadGoogleSheetsConfig().webAppUrl);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedQuickBundle, setCopiedQuickBundle] = useState(false);
@@ -314,7 +319,7 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
     }
 
     setBusyAction('push');
-    setStatusBanner({ type: 'info', text: 'Đang đồng bộ 9 bảng dữ liệu lên Google Sheets...' });
+    setStatusBanner({ type: 'info', text: 'Đang đồng bộ 10 bảng dữ liệu lên Google Sheets...' });
     const res = await pushStateToGoogleSheet(appState, {
       configOverride: { webAppUrl: urlInput.trim(), secret: secretInput.trim() },
     });
@@ -377,7 +382,7 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
       </div>
 
       <p className="text-xs text-slate-600 leading-relaxed">
-        Tự động đồng bộ đủ 9 bảng chuẩn PC vào 1 file{' '}
+        Tự động đồng bộ đủ 10 bảng (9 bảng chuẩn PC + <code>TU_DIEN_OCR</code>) vào 1 file{' '}
         <strong className="text-slate-800">
           {config.spreadsheetName || 'QLVB_PRO_AutoBackup'}
         </strong>{' '}
@@ -460,119 +465,6 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
         </div>
       )}
 
-      {/* Configuration inputs */}
-      <div className="space-y-2.5 bg-slate-50/70 border border-slate-200/80 rounded-2xl p-3">
-        <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
-            URL Ứng dụng web Apps Script (kết thúc bằng /exec)
-          </label>
-          <input
-            type="url"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            onBlur={persistInputs}
-            placeholder="https://script.google.com/macros/s/.../exec"
-            className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
-          />
-          {urlInput.trim() && !isUrlValid && (
-            <p className="text-[11px] text-amber-700 mt-1">
-              URL phải có dạng https://script.google.com/macros/s/.../exec
-            </p>
-          )}
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide">
-              Mã bí mật bảo vệ (SYNC_SECRET)
-            </label>
-            <button
-              type="button"
-              onClick={handleGenerateSecret}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-700"
-            >
-              <Sparkles className="w-3 h-3" />
-              Tạo mã ngẫu nhiên
-            </button>
-          </div>
-          <div className="relative">
-            <input
-              type={showSecret ? 'text' : 'password'}
-              value={secretInput}
-              onChange={(e) => setSecretInput(e.target.value)}
-              onBlur={persistInputs}
-              placeholder="Nhập mã bí mật khớp với SYNC_SECRET trong Apps Script"
-              className="w-full pl-3 pr-10 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 font-mono"
-            />
-            <button
-              type="button"
-              onClick={() => setShowSecret((v) => !v)}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
-              aria-label={showSecret ? 'Ẩn mã bí mật' : 'Hiện mã bí mật'}
-            >
-              {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          </div>
-        </div>
-        {/* 1-tap quick setup strip for secondary PWA / APK devices */}
-        <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-500 font-medium">
-            Cài nhanh sang PWA / APK / máy khác:
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleCopyQuickBundle}
-              disabled={!isConfigured}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[11px] font-bold text-slate-700 hover:text-blue-700 transition disabled:opacity-45"
-            >
-              {copiedQuickBundle ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5 text-blue-600" />}
-              <span>{copiedQuickBundle ? 'Đã chép mã cài nhanh!' : 'Chép mã cài nhanh'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowPasteBox((v) => !v)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[11px] font-bold text-slate-700 hover:text-blue-700 transition"
-            >
-              <ClipboardPaste className="w-3.5 h-3.5 text-blue-600" />
-              <span>Dán cấu hình máy mới</span>
-            </button>
-          </div>
-        </div>
-
-        {showPasteBox && (
-          <div className="pt-1.5 space-y-2">
-            <input
-              type="text"
-              value={quickBundleInput}
-              onChange={(e) => setQuickBundleInput(e.target.value)}
-              placeholder="Dán chuỗi QLVB_SYNC_V1:... đã sao chép từ máy cũ"
-              className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 font-mono"
-            />
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowPasteBox(false);
-                  setQuickBundleInput('');
-                }}
-                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-600 transition"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={handleApplyQuickBundle}
-                disabled={!quickBundleInput.trim() || busyAction !== null}
-                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-[11px] font-bold text-white transition disabled:opacity-45"
-              >
-                Áp dụng & Kiểm tra ngay
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
       {/* Action buttons */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <button
@@ -619,6 +511,140 @@ export const GoogleSheetsSyncCard: React.FC<GoogleSheetsSyncCardProps> = ({
             Khi tải về từ Sheet: Ghi đè toàn bộ (mặc định sẽ Gộp thông minh giữ dữ liệu mới nhất)
           </span>
         </label>
+      </div>
+
+      {/* Collapsible Configuration inputs (URL Apps Script, SYNC_SECRET, Quick device setup) */}
+      <div className="border-t border-slate-100 pt-3">
+        <button
+          type="button"
+          onClick={() => setShowConfigPanel((prev) => !prev)}
+          className="w-full flex items-center justify-between text-xs font-bold text-slate-700 hover:text-blue-700 transition text-left gap-2"
+        >
+          <span className="flex items-center gap-1.5 min-w-0">
+            <SlidersHorizontal className="w-4 h-4 text-blue-600 shrink-0" />
+            <span className="truncate">Cấu hình kết nối Apps Script (URL &amp; Mã bí mật)</span>
+          </span>
+          {showConfigPanel ? (
+            <ChevronUp className="w-4 h-4 shrink-0 text-slate-400" />
+          ) : (
+            <ChevronDown className="w-4 h-4 shrink-0 text-slate-400" />
+          )}
+        </button>
+
+        {showConfigPanel && (
+          <div className="mt-3 space-y-2.5 bg-slate-50/70 border border-slate-200/80 rounded-2xl p-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
+                URL Ứng dụng web Apps Script (kết thúc bằng /exec)
+              </label>
+              <input
+                type="url"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                onBlur={persistInputs}
+                placeholder="https://script.google.com/macros/s/.../exec"
+                className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+              />
+              {urlInput.trim() && !isUrlValid && (
+                <p className="text-[11px] text-amber-700 mt-1">
+                  URL phải có dạng https://script.google.com/macros/s/.../exec
+                </p>
+              )}
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide">
+                  Mã bí mật bảo vệ (SYNC_SECRET)
+                </label>
+                <button
+                  type="button"
+                  onClick={handleGenerateSecret}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-700"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  Tạo mã ngẫu nhiên
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  type={showSecret ? 'text' : 'password'}
+                  value={secretInput}
+                  onChange={(e) => setSecretInput(e.target.value)}
+                  onBlur={persistInputs}
+                  placeholder="Nhập mã bí mật khớp với SYNC_SECRET trong Apps Script"
+                  className="w-full pl-3 pr-10 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowSecret((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                  aria-label={showSecret ? 'Ẩn mã bí mật' : 'Hiện mã bí mật'}
+                >
+                  {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* 1-tap quick setup strip for secondary PWA / APK devices */}
+            <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500 font-medium">
+                Cài nhanh sang PWA / APK / máy khác:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleCopyQuickBundle}
+                  disabled={!isConfigured}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[11px] font-bold text-slate-700 hover:text-blue-700 transition disabled:opacity-45"
+                >
+                  {copiedQuickBundle ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5 text-blue-600" />}
+                  <span>{copiedQuickBundle ? 'Đã chép mã cài nhanh!' : 'Chép mã cài nhanh'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPasteBox((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[11px] font-bold text-slate-700 hover:text-blue-700 transition"
+                >
+                  <ClipboardPaste className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Dán cấu hình máy mới</span>
+                </button>
+              </div>
+            </div>
+
+            {showPasteBox && (
+              <div className="pt-1.5 space-y-2">
+                <input
+                  type="text"
+                  value={quickBundleInput}
+                  onChange={(e) => setQuickBundleInput(e.target.value)}
+                  placeholder="Dán chuỗi QLVB_SYNC_V1:... đã sao chép từ máy cũ"
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 font-mono"
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPasteBox(false);
+                      setQuickBundleInput('');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-600 transition"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleApplyQuickBundle}
+                    disabled={!quickBundleInput.trim() || busyAction !== null}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-[11px] font-bold text-white transition disabled:opacity-45"
+                  >
+                    Áp dụng &amp; Kiểm tra ngay
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Expandable 2-minute setup guide & Copy Apps Script code */}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Upload,
   Download,
@@ -9,6 +9,8 @@ import {
   FileDown,
   FileUp,
   RotateCcw,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 interface ImportStatusState {
@@ -51,6 +53,8 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
   onJSONUpload,
   onResetSampleData,
 }) => {
+  const [showFallbackBackup, setShowFallbackBackup] = useState(false);
+
   const showPcDirectoryButton =
     typeof window !== 'undefined' &&
     !Boolean((window as any).AndroidBridge) &&
@@ -115,8 +119,8 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
 
           <div className="space-y-2.5">
             <p className="text-xs text-slate-500 leading-relaxed break-words">
-              Xuất toàn bộ {documentsCount} văn bản và {reportsCount} kỳ báo cáo ra file Excel 9 sheet chuẩn (tự động gắn tiền tố thời gian{' '}
-              <code>YYYYMMDD_HHmmss_documents.xlsx</code>) để lưu trữ hoặc nhập vào phần mềm PC.
+              Xuất toàn bộ {documentsCount} văn bản và {reportsCount} kỳ báo cáo ra file Excel đủ 10 sheet (9 bảng chuẩn PC + <code>TU_DIEN_OCR</code>, tự động gắn tiền tố thời gian{' '}
+              <code>YYYYMMDD_HHmmss_documents.xlsx</code>) để lưu trữ hoặc nhập vào phần mềm PC / máy khác.
             </p>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -169,80 +173,95 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
         </div>
       </div>
 
-      {/* Backup & Sample Data Card */}
-      <div className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs space-y-3">
-        <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase">
-          <Database className="w-4 h-4 text-indigo-600" />
-          <span>Sao lưu dự phòng & Khôi phục</span>
-        </h3>
+      {/* Collapsible Backup & Sample Data Card */}
+      <div className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setShowFallbackBackup((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-2 text-left text-xs font-bold text-slate-800 hover:text-indigo-700 transition uppercase"
+        >
+          <span className="flex items-center gap-1.5 min-w-0">
+            <Database className="w-4 h-4 text-indigo-600 shrink-0" />
+            <span className="truncate">Sao lưu dự phòng &amp; Khôi phục (.json / Dữ liệu mẫu)</span>
+          </span>
+          {showFallbackBackup ? (
+            <ChevronUp className="w-4 h-4 shrink-0 text-slate-400" />
+          ) : (
+            <ChevronDown className="w-4 h-4 shrink-0 text-slate-400" />
+          )}
+        </button>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {/* JSON Export */}
-          <button
-            onClick={onExportJSON}
-            className="p-3 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-left space-y-1 transition active:scale-98"
-          >
-            <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
-              <FileDown className="w-4 h-4 text-blue-600" />
-              <span>Sao lưu toàn bộ</span>
-            </div>
-            <div className="text-[11px] text-slate-500">
-              Tải file sao lưu .json về máy
-            </div>
-          </button>
+        {showFallbackBackup && (
+          <div className="mt-3 pt-3 border-t border-slate-100 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {/* JSON Export */}
+              <button
+                onClick={onExportJSON}
+                className="p-3 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-left space-y-1 transition active:scale-98"
+              >
+                <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
+                  <FileDown className="w-4 h-4 text-blue-600" />
+                  <span>Sao lưu toàn bộ</span>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Tải file sao lưu .json về máy
+                </div>
+              </button>
 
-          {/* JSON Import */}
-          <input
-            type="file"
-            ref={jsonInputRef}
-            accept=".json"
-            onChange={onJSONUpload}
-            className="hidden"
-          />
-          <button
-            onClick={() => jsonInputRef.current?.click()}
-            className="p-3 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-left space-y-1 transition active:scale-98"
-          >
-            <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
-              <FileUp className="w-4 h-4 text-emerald-600" />
-              <span>Khôi phục dữ liệu</span>
-            </div>
-            <div className="text-[11px] text-slate-500">
-              Nạp lại từ file sao lưu .json
-            </div>
-          </button>
+              {/* JSON Import */}
+              <input
+                type="file"
+                ref={jsonInputRef}
+                accept=".json"
+                onChange={onJSONUpload}
+                className="hidden"
+              />
+              <button
+                onClick={() => jsonInputRef.current?.click()}
+                className="p-3 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-left space-y-1 transition active:scale-98"
+              >
+                <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
+                  <FileUp className="w-4 h-4 text-emerald-600" />
+                  <span>Khôi phục dữ liệu</span>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Nạp lại từ file sao lưu .json
+                </div>
+              </button>
 
-          {/* Reset to sample */}
-          <button
-            onClick={onResetSampleData}
-            className="p-3 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-left space-y-1 transition active:scale-98"
-          >
-            <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
-              <RotateCcw className="w-4 h-4 text-amber-600" />
-              <span>Nạp dữ liệu mẫu</span>
+              {/* Reset to sample */}
+              <button
+                onClick={onResetSampleData}
+                className="p-3 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-left space-y-1 transition active:scale-98"
+              >
+                <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
+                  <RotateCcw className="w-4 h-4 text-amber-600" />
+                  <span>Nạp dữ liệu mẫu</span>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Mẫu TEST văn bản hành chính
+                </div>
+              </button>
             </div>
-            <div className="text-[11px] text-slate-500">
-              Mẫu TEST văn bản hành chính
-            </div>
-          </button>
-        </div>
 
-        {importStatus.type && (
-          <div
-            className={`p-2.5 rounded-xl border text-xs flex items-start gap-2 animate-fadeIn overflow-hidden ${
-              importStatus.type === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                : 'bg-rose-50 border-rose-200 text-rose-800'
-            }`}
-          >
-            {importStatus.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            {importStatus.type && (
+              <div
+                className={`p-2.5 rounded-xl border text-xs flex items-start gap-2 animate-fadeIn overflow-hidden ${
+                  importStatus.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+              >
+                {importStatus.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                )}
+                <span className="flex-1 min-w-0 font-semibold text-[11px] leading-snug break-words break-all [overflow-wrap:anywhere] whitespace-pre-line">
+                  {importStatus.message}
+                </span>
+              </div>
             )}
-            <span className="flex-1 min-w-0 font-semibold text-[11px] leading-snug break-words break-all [overflow-wrap:anywhere] whitespace-pre-line">
-              {importStatus.message}
-            </span>
           </div>
         )}
       </div>
@@ -255,12 +274,12 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
         </div>
         <ul className="list-disc list-inside space-y-1 text-[11px] text-blue-800/90 pl-1">
           <li>
-            <strong>Đồng bộ Google Drive:</strong> Khi bấm <em>"Sao lưu ngay lên Google Drive"</em>, hệ thống tự động tìm hoặc tạo thư mục{' '}
+            <strong>Đồng bộ Google Drive:</strong> Khi bấm <em>"Sao lưu lên Google Drive"</em>, hệ thống tự động tìm hoặc tạo thư mục{' '}
             <code>Backup_QLVB_Pro</code> trên Google Drive và lưu trữ file Excel với tên định dạng{' '}
             <code>YYYYMMDD_HHmmss_documents.xlsx</code>.
           </li>
           <li>
-            <strong>Khôi phục từ Drive:</strong> Bạn có thể xem nhanh danh sách 5 bản sao lưu gần nhất, bấm{' '}
+            <strong>Khôi phục từ Drive:</strong> Bạn có thể xem nhanh danh sách 2 bản sao lưu gần nhất, bấm{' '}
             <strong>"Khôi phục"</strong> và chọn Ghi đè hoặc Nhập gộp để đồng bộ dữ liệu ngược về điện thoại.
           </li>
           <li>

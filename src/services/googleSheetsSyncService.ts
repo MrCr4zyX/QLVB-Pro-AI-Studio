@@ -1023,7 +1023,7 @@ export function buildAppsScriptTemplate(userSecret?: string): string {
 
   return `/**
  * QLVB PRO — Google Sheets Auto-Sync Web App (Code.gs)
- * Tự động quản lý đủ 9 sheet chuẩn tương thích QLVB PC + 1 sheet _META kiểm soát phiên bản.
+ * Tự động quản lý đủ 10 sheet (9 bảng chuẩn tương thích QLVB PC + TU_DIEN_OCR) và 1 sheet _META kiểm soát phiên bản.
  *
  * CÁCH CÀI ĐẶT:
  * 1. Mở Google Sheet "QLVB_PRO_AutoBackup" -> Tiện ích mở rộng -> Apps Script

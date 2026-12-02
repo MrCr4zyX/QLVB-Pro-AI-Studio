@@ -920,7 +920,7 @@ export async function uploadExcelBackupToDrive(
 }
 
 /**
- * List the 5 most recent Excel backup files across all Backup_QLVB_Pro folders
+ * List the 2 most recent Excel backup files across all Backup_QLVB_Pro folders
  * (including files uploaded from other phones, PC, or web browser)
  */
 export async function listRecentBackups(
@@ -930,14 +930,14 @@ export async function listRecentBackups(
   if (onStatusUpdate) onStatusUpdate('Đang quét thư mục Backup_QLVB_Pro trên toàn bộ Drive...');
   const folderIds = await getBackupFolderIds(token);
 
-  if (onStatusUpdate) onStatusUpdate('Đang lấy danh sách 5 bản sao lưu mới nhất...');
+  if (onStatusUpdate) onStatusUpdate('Đang lấy danh sách 2 bản sao lưu mới nhất...');
   const parentQuery = folderIds.map((id) => `'${id}' in parents`).join(' or ');
   const query = encodeURIComponent(
     `(${parentQuery}) and mimeType != 'application/vnd.google-apps.folder' and trashed = false`
   );
 
   const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files?q=${query}&orderBy=modifiedTime desc&pageSize=5&fields=files(id,name,createdTime,modifiedTime,size,webViewLink,mimeType)&spaces=drive&includeItemsFromAllDrives=true&supportsAllDrives=true`,
+    `https://www.googleapis.com/drive/v3/files?q=${query}&orderBy=modifiedTime desc&pageSize=2&fields=files(id,name,createdTime,modifiedTime,size,webViewLink,mimeType)&spaces=drive&includeItemsFromAllDrives=true&supportsAllDrives=true`,
     {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
@@ -950,7 +950,7 @@ export async function listRecentBackups(
   }
 
   const data = await res.json();
-  return data.files || [];
+  return (data.files || []).slice(0, 2);
 }
 
 /**

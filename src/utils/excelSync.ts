@@ -139,13 +139,11 @@ export function buildExcelWorkbook(state: AppDataState): XLSX.WorkBook {
   const wsAmend = XLSX.utils.aoa_to_sheet([amendCols, ...amendData]);
   XLSX.utils.book_append_sheet(wb, wsAmend, 'VAN_BAN_SUA_DOI');
 
-  // 10. TU_DIEN_OCR (optional extra sheet for cross-device OCR Kép dictionary backup; PC ignores extra sheets)
+  // 10. TU_DIEN_OCR (always included so local Excel, Google Drive, and Google Sheets share identical 10-sheet schema; PC ignores extra sheets)
+  const ocrCols = ['wrong', 'right', 'count', 'updated_at'];
   const ocrRows = serializeOcrCorrectionsForTable();
-  if (ocrRows.length > 0) {
-    const ocrCols = ['wrong', 'right', 'count', 'updated_at'];
-    const wsOcr = XLSX.utils.aoa_to_sheet([ocrCols, ...ocrRows]);
-    XLSX.utils.book_append_sheet(wb, wsOcr, 'TU_DIEN_OCR');
-  }
+  const wsOcr = XLSX.utils.aoa_to_sheet([ocrCols, ...ocrRows]);
+  XLSX.utils.book_append_sheet(wb, wsOcr, 'TU_DIEN_OCR');
 
   return wb;
 }

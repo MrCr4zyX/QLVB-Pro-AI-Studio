@@ -721,9 +721,13 @@ export const SyncTab: React.FC<SyncTabProps> = ({
           'QLVB Mobile - Khôi phục thành công',
           `Đã nhập ${result.stats.documents} văn bản, ${result.stats.reports} báo cáo từ "${file.name}"`
         );
+        const ocrNote =
+          result.stats.ocrTerms && result.stats.ocrTerms > 0
+            ? `, +${result.stats.ocrTerms} từ điển OCR`
+            : '';
         setImportStatus({
           type: 'success',
-          message: `Đã nhập thành công từ file Excel "${file.name}"! (${result.stats.documents} văn bản, ${result.stats.reports} báo cáo, ${result.stats.schedules} lịch)`,
+          message: `Đã nhập thành công từ file Excel "${file.name}"! (${result.stats.documents} văn bản, ${result.stats.reports} báo cáo, ${result.stats.schedules} lịch${ocrNote})`,
         });
       } else {
         throw new Error(result.message || 'Nhập file không thành công');

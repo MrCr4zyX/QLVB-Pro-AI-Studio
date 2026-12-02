@@ -353,23 +353,23 @@ export const DriveBackupCard: React.FC<DriveBackupCardProps> = ({
         )}
       </div>
 
-      {/* List of 5 Most Recent Excel Backups on Drive */}
+      {/* List of 2 Most Recent Excel Backups on Drive */}
       <div className="space-y-2 pt-1">
         <div className="flex items-center justify-between text-xs font-bold text-slate-800">
           <span className="flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-blue-600" />
-            <span>5 BẢN SAO LƯU GOOGLE DRIVE GẦN NHẤT</span>
+            <span>2 BẢN SAO LƯU GOOGLE DRIVE GẦN NHẤT</span>
           </span>
           {recentBackups.length > 0 && (
             <span className="text-[11px] text-slate-500 font-normal">
-              {recentBackups.length} bản sao lưu
+              {Math.min(recentBackups.length, 2)} bản sao lưu
             </span>
           )}
         </div>
 
         {!user ? (
           <div className="p-3.5 bg-white/70 rounded-2xl border border-dashed border-slate-300 text-center text-xs text-slate-500">
-            Đăng nhập tài khoản Google để xem và khôi phục từ 5 bản sao lưu gần nhất.
+            Đăng nhập tài khoản Google để xem và khôi phục từ 2 bản sao lưu gần nhất.
           </div>
         ) : isLoadingBackups ? (
           <div className="p-4 bg-white rounded-2xl border border-slate-200 flex items-center justify-center gap-2 text-xs text-slate-500">
@@ -385,7 +385,7 @@ export const DriveBackupCard: React.FC<DriveBackupCardProps> = ({
           </div>
         ) : (
           <div className="space-y-2">
-            {recentBackups.map((file, idx) => (
+            {recentBackups.slice(0, 2).map((file, idx) => (
               <div
                 key={file.id}
                 className="bg-white p-3 rounded-2xl border border-blue-100 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:border-blue-300 transition"
