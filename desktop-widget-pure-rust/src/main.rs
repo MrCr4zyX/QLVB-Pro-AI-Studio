@@ -29,7 +29,7 @@ use wallpaper::WallpaperBlurCache;
 use windows_sys::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EndPaint,
-    GetDC, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, BITMAPINFO,
+    GetDC, GetMonitorInfoW, InvalidateRect, MonitorFromPoint, ReleaseDC, SelectObject, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
     SRCCOPY,
 };
@@ -47,16 +47,18 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, GetWindowRect, InvalidateRect, LoadCursorW, LoadIconW,
-    PostMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, SetWindowPos,
-    ShowWindow, TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, HWND_BOTTOM, IDC_ARROW,
-    IDI_APPLICATION, MF_SEPARATOR, MF_STRING, MSG, SC_MINIMIZE, SWP_NOACTIVATE, SWP_NOSIZE,
-    SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON,
-    ULW_ALPHA, WINDOWPOS, WM_APP, WM_COMMAND, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSELEAVE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETTINGCHANGE,
-    WM_SHOWWINDOW, WM_SYSCOMMAND, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
+    GetCursorPos, GetMessageW, GetWindowRect, LoadCursorW, LoadIconW, PostMessageW,
+    PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
+    TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, HWND_BOTTOM, IDC_ARROW, IDI_APPLICATION,
+    MF_SEPARATOR, MF_STRING, MSG, SC_MINIMIZE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
+    SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, ULW_ALPHA, WINDOWPOS,
+    WM_APP, WM_COMMAND, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SHOWWINDOW, WM_SYSCOMMAND,
+    WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_POPUP,
+    WS_VISIBLE,
 };
+
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
 const DEFAULT_LOGICAL_W: f32 = 302.0; // ~8 cm at 96 DPI
 const DEFAULT_LOGICAL_H: f32 = 265.0; // ~7 cm at 96 DPI

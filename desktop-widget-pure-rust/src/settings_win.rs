@@ -8,8 +8,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::{
-    InitCommonControlsEx, ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, TBM_GETPOS, TBM_SETPOS,
-    TBM_SETRANGE, TRACKBAR_CLASSW,
+    InitCommonControlsEx, ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, TBM_SETPOS, TBM_SETRANGE,
+    TRACKBAR_CLASSW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, GetWindowLongPtrW,
@@ -50,6 +50,7 @@ const BS_AUTOCHECKBOX: u32 = 0x0003;
 const CBS_DROPDOWNLIST: u32 = 0x0003;
 const CBN_SELCHANGE: u32 = 1;
 const EM_SETPASSWORDCHAR: u32 = 0x00CC;
+const TBM_GETPOS: u32 = 0x0400; // WM_USER
 const BST_CHECKED: usize = 1;
 const BST_UNCHECKED: usize = 0;
 
@@ -282,7 +283,7 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
         // 1. Quick Sync Bundle
         create_ctrl(hinst, hwnd, "STATIC", "Kết nối nhanh (1 chạm — dán QLVB_SYNC_V1:...)", 0, 0, pad, cy, full_w, 18, 0, font_bold);
         cy += 20;
-        let ctrl_bundle = create_ctrl(hinst, hwnd, "EDIT", "", WS_BORDER | WS_TABSTOP | ES_MULTILINE | WS_VSCROLL, 0, pad, cy, full_w, 46, ID_BUNDLE_EDIT, font);
+        let ctrl_bundle = create_ctrl(hinst, hwnd, "EDIT", "", WS_BORDER | WS_TABSTOP | ES_MULTILINE as u32 | WS_VSCROLL, 0, pad, cy, full_w, 46, ID_BUNDLE_EDIT, font);
         cy += 52;
         create_ctrl(hinst, hwnd, "BUTTON", "Giải mã && Đồng bộ", WS_TABSTOP, 0, pad, cy, full_w, 28, ID_BTN_APPLY_BUNDLE, font_bold);
         cy += 38;
@@ -290,9 +291,9 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
         // 2. Manual URL + Secret
         create_ctrl(hinst, hwnd, "STATIC", "Hoặc Apps Script Web App thủ công", 0, 0, pad, cy, full_w, 18, 0, font_bold);
         cy += 20;
-        let ctrl_url = create_ctrl(hinst, hwnd, "EDIT", &cfg.web_app_url, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 0, pad, cy, full_w, 24, ID_URL_EDIT, font);
+        let ctrl_url = create_ctrl(hinst, hwnd, "EDIT", &cfg.web_app_url, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, 0, pad, cy, full_w, 24, ID_URL_EDIT, font);
         cy += 30;
-        let ctrl_secret = create_ctrl(hinst, hwnd, "EDIT", &cfg.secret, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_PASSWORD, 0, pad, cy, full_w - 64, 24, ID_SECRET_EDIT, font);
+        let ctrl_secret = create_ctrl(hinst, hwnd, "EDIT", &cfg.secret, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32 | ES_PASSWORD as u32, 0, pad, cy, full_w - 64, 24, ID_SECRET_EDIT, font);
         let ctrl_toggle_secret = create_ctrl(hinst, hwnd, "BUTTON", "Hiện", WS_TABSTOP, 0, pad + full_w - 58, cy, 58, 24, ID_BTN_TOGGLE_SECRET, font);
         cy += 30;
         create_ctrl(hinst, hwnd, "BUTTON", "Lưu && Kéo dữ liệu", WS_TABSTOP, 0, pad, cy, full_w, 26, ID_BTN_SAVE_SYNC, font);
