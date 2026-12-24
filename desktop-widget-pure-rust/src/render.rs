@@ -20,7 +20,8 @@ const UNIT_PIXEL: i32 = 2;
 const FONT_STYLE_REGULAR: i32 = 0;
 const FONT_STYLE_BOLD: i32 = 1;
 const SMOOTHING_ANTI_ALIAS: i32 = 4;
-const TEXT_RENDER_ANTI_ALIAS: i32 = 4;
+const TEXT_RENDER_ANTI_ALIAS_GRID_FIT: i32 = 3;
+const TEXT_RENDER_CLEARTYPE_GRID_FIT: i32 = 5;
 const ALIGN_NEAR: i32 = 0;
 const ALIGN_CENTER: i32 = 1;
 const ALIGN_FAR: i32 = 2;
@@ -143,7 +144,7 @@ struct Palette {
     text_primary: u32,
     text_secondary: u32,
     text_muted: u32,
-    text_shadow: u32,
+    text_shadow: Option<u32>,
     accent: u32,
     accent_soft: u32,
     accent_border: u32,
@@ -181,7 +182,7 @@ fn build_palette(theme: &str, tint_pct: u8, is_wallpaper_mode: bool) -> Palette 
             text_primary: argb(255, 15, 23, 42),
             text_secondary: argb(242, 30, 41, 59),
             text_muted: argb(215, 71, 85, 105),
-            text_shadow: argb(115, 255, 255, 255),
+            text_shadow: None,
             accent: argb(255, 29, 78, 216),
             accent_soft: argb(42, 37, 99, 235),
             accent_border: argb(165, 37, 99, 235),
@@ -191,59 +192,60 @@ fn build_palette(theme: &str, tint_pct: u8, is_wallpaper_mode: bool) -> Palette 
             urgent_bg: argb(44, 217, 119, 6),
             pending: argb(255, 202, 138, 4),
             done: argb(255, 5, 150, 105),
-            panel_fill: argb(165, 255, 255, 255),
-            empty_border: argb(80, 15, 23, 42),
+            panel_fill: argb(175, 255, 255, 255),
+            empty_border: argb(82, 15, 23, 42),
         },
         "clear" => Palette {
-            shell_fill: argb(lerp(20.0, 100.0), 10, 16, 30),
-            card_fill: argb(lerp(36.0, 92.0), 12, 20, 38),
-            card_hover: argb(120, 15, 23, 42),
-            border_subtle: argb(70, 255, 255, 255),
-            border_strong: argb(110, 255, 255, 255),
-            top_highlight: argb(105, 255, 255, 255),
+            shell_fill: argb(lerp(20.0, 108.0), 8, 13, 25),
+            card_fill: argb(lerp(36.0, 102.0), 8, 13, 25),
+            card_hover: argb(135, 15, 23, 42),
+            border_subtle: argb(58, 255, 255, 255),
+            border_strong: argb(106, 255, 255, 255),
+            top_highlight: argb(96, 255, 255, 255),
             text_primary: argb(255, 255, 255, 255),
-            text_secondary: argb(242, 241, 245, 249),
-            text_muted: argb(225, 203, 213, 225),
-            text_shadow: argb(180, 0, 0, 0),
+            text_secondary: argb(245, 241, 245, 249),
+            text_muted: argb(228, 203, 213, 225),
+            text_shadow: Some(argb(128, 0, 0, 0)),
             accent: argb(255, 56, 189, 248),
-            accent_soft: argb(60, 56, 189, 248),
-            accent_border: argb(175, 56, 189, 248),
+            accent_soft: argb(62, 56, 189, 248),
+            accent_border: argb(180, 56, 189, 248),
             overdue: argb(255, 248, 113, 113),
-            overdue_bg: argb(74, 239, 68, 68),
+            overdue_bg: argb(78, 239, 68, 68),
             urgent: argb(255, 251, 191, 36),
-            urgent_bg: argb(70, 245, 158, 11),
+            urgent_bg: argb(72, 245, 158, 11),
             pending: argb(255, 253, 224, 71),
             done: argb(255, 52, 211, 153),
-            panel_fill: argb(135, 10, 16, 30),
+            panel_fill: argb(145, 8, 13, 25),
             empty_border: argb(82, 255, 255, 255),
         },
         _ => Palette {
             shell_fill: argb(
-                if is_wallpaper_mode { lerp(54.0, 174.0) } else { lerp(36.0, 136.0) },
-                10,
-                16,
-                30,
+                if is_wallpaper_mode { lerp(68.0, 206.0) } else { lerp(44.0, 156.0) },
+                9,
+                14,
+                26,
             ),
-            card_fill: argb(lerp(36.0, 82.0), 255, 255, 255),
-            card_hover: argb(68, 255, 255, 255),
-            border_subtle: argb(48, 255, 255, 255),
-            border_strong: argb(86, 255, 255, 255),
-            top_highlight: argb(90, 255, 255, 255),
-            text_primary: argb(255, 248, 250, 252),
-            text_secondary: argb(242, 226, 232, 240),
-            text_muted: argb(215, 176, 190, 208),
-            text_shadow: argb(160, 0, 0, 0),
+            // Deep obsidian inner card fill instead of milky white overlay so white text pops crisply
+            card_fill: argb(lerp(56.0, 156.0), 8, 13, 24),
+            card_hover: argb(56, 255, 255, 255),
+            border_subtle: argb(46, 255, 255, 255),
+            border_strong: argb(92, 255, 255, 255),
+            top_highlight: argb(84, 255, 255, 255),
+            text_primary: argb(255, 255, 255, 255),
+            text_secondary: argb(245, 232, 238, 246),
+            text_muted: argb(220, 168, 182, 202),
+            text_shadow: None,
             accent: argb(255, 56, 189, 248),
-            accent_soft: argb(56, 56, 189, 248),
-            accent_border: argb(165, 56, 189, 248),
+            accent_soft: argb(58, 56, 189, 248),
+            accent_border: argb(175, 56, 189, 248),
             overdue: argb(255, 248, 113, 113),
-            overdue_bg: argb(68, 239, 68, 68),
+            overdue_bg: argb(76, 239, 68, 68),
             urgent: argb(255, 251, 191, 36),
-            urgent_bg: argb(66, 245, 158, 11),
+            urgent_bg: argb(72, 245, 158, 11),
             pending: argb(255, 253, 224, 71),
             done: argb(255, 52, 211, 153),
-            panel_fill: argb(142, 10, 16, 30),
-            empty_border: argb(68, 255, 255, 255),
+            panel_fill: argb(162, 8, 13, 24),
+            empty_border: argb(72, 255, 255, 255),
         },
     }
 }
@@ -335,11 +337,17 @@ unsafe fn draw_text(
     if text.is_empty() || w <= 1.0 || h <= 1.0 {
         return;
     }
+    let rx = x.round();
+    let ry = y.round();
+    let rw = w.round().max(2.0);
+    let rh = h.round().max(2.0);
+    let rsize = size_px.round().max(8.0);
+
     let wide = to_wide(text);
     let mut font: *mut GpFont = null_mut();
     GdipCreateFont(
         family,
-        size_px,
+        rsize,
         if bold { FONT_STYLE_BOLD } else { FONT_STYLE_REGULAR },
         UNIT_PIXEL,
         &mut font,
@@ -357,10 +365,10 @@ unsafe fn draw_text(
         let mut sbrush: *mut GpSolidFill = null_mut();
         GdipCreateSolidFill(sc, &mut sbrush);
         let srect = RectF {
-            X: x,
-            Y: y + 1.0,
-            Width: w,
-            Height: h,
+            X: rx,
+            Y: ry + 1.0,
+            Width: rw,
+            Height: rh,
         };
         GdipDrawString(
             g,
@@ -377,10 +385,10 @@ unsafe fn draw_text(
     let mut brush: *mut GpSolidFill = null_mut();
     GdipCreateSolidFill(color, &mut brush);
     let rect = RectF {
-        X: x,
-        Y: y,
-        Width: w,
-        Height: h,
+        X: rx,
+        Y: ry,
+        Width: rw,
+        Height: rh,
     };
     GdipDrawString(
         g,
@@ -411,7 +419,7 @@ unsafe fn measure_text_width(
     let mut font: *mut GpFont = null_mut();
     GdipCreateFont(
         family,
-        size_px,
+        size_px.round().max(8.0),
         if bold { FONT_STYLE_BOLD } else { FONT_STYLE_REGULAR },
         UNIT_PIXEL,
         &mut font,
@@ -462,7 +470,7 @@ unsafe fn measure_text_height(
     let mut font: *mut GpFont = null_mut();
     GdipCreateFont(
         family,
-        size_px,
+        size_px.round().max(8.0),
         if bold { FONT_STYLE_BOLD } else { FONT_STYLE_REGULAR },
         UNIT_PIXEL,
         &mut font,
@@ -510,10 +518,21 @@ unsafe fn draw_icon_calendar(g: *mut GpGraphics, x: f32, y: f32, s: f32, color: 
 
 unsafe fn draw_icon_sync(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, color: u32, spinning: bool) {
     let mut pen: *mut GpPen = null_mut();
-    GdipCreatePen1(color, (r * 0.28).max(1.2), UNIT_PIXEL, &mut pen);
+    GdipCreatePen1(color, (r * 0.25).max(1.2), UNIT_PIXEL, &mut pen);
     let offset = if spinning { 45.0 } else { 0.0 };
-    GdipDrawArc(g, pen, cx - r, cy - r, r * 2.0, r * 2.0, -50.0 + offset, 125.0);
-    GdipDrawArc(g, pen, cx - r, cy - r, r * 2.0, r * 2.0, 130.0 + offset, 125.0);
+    GdipDrawArc(g, pen, cx - r, cy - r, r * 2.0, r * 2.0, -35.0 + offset, 120.0);
+    GdipDrawArc(g, pen, cx - r, cy - r, r * 2.0, r * 2.0, 145.0 + offset, 120.0);
+    // Arrowheads so the refresh icon reads cleanly instead of plain parentheses
+    let tip = (r * 0.42).max(2.0);
+    for end_deg in [85.0f32 + offset, 265.0f32 + offset] {
+        let a = end_deg.to_radians();
+        let ex = cx + a.cos() * r;
+        let ey = cy + a.sin() * r;
+        let t1 = (end_deg + 145.0).to_radians();
+        let t2 = (end_deg - 120.0).to_radians();
+        GdipDrawLine(g, pen, ex, ey, ex + t1.cos() * tip, ey + t1.sin() * tip);
+        GdipDrawLine(g, pen, ex, ey, ex + t2.cos() * tip, ey + t2.sin() * tip);
+    }
     GdipDeletePen(pen);
 }
 
@@ -603,7 +622,16 @@ pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
         }
 
         GdipSetSmoothingMode(g, SMOOTHING_ANTI_ALIAS);
-        GdipSetTextRenderingHint(g, TEXT_RENDER_ANTI_ALIAS);
+        // True ClearTypeGridFit on opaque wallpaper-blurred buffer (alpha=255),
+        // AntiAliasGridFit on translucent DWM/Acrylic buffers to avoid alpha fringes.
+        GdipSetTextRenderingHint(
+            g,
+            if is_wp {
+                TEXT_RENDER_CLEARTYPE_GRID_FIT
+            } else {
+                TEXT_RENDER_ANTI_ALIAS_GRID_FIT
+            },
+        );
 
         if !is_wp {
             GdipGraphicsClear(g, 0);
@@ -691,7 +719,7 @@ unsafe fn render_calendar_section(
 
     let title_str = "QLVB Calendar";
     let title_x = pad_x + mark_sz + 6.0 * s;
-    let title_w = measure_text_width(g, family, title_str, 10.6 * s, true) + 4.0 * s;
+    let title_w = measure_text_width(g, family, title_str, 11.8 * s, true) + 4.0 * s;
     draw_text(
         g,
         family,
@@ -700,17 +728,17 @@ unsafe fn render_calendar_section(
         pad_y,
         title_w,
         hdr_h,
-        10.6 * s,
+        11.8 * s,
         true,
         pal.text_primary,
-        Some(pal.text_shadow),
+        pal.text_shadow,
         ALIGN_NEAR,
         ALIGN_CENTER,
         false,
     );
 
     let sub = format_sync_subtitle(input.config, input.syncing);
-    let sub_x = title_x + title_w + 2.0 * s;
+    let sub_x = title_x + title_w + 3.0 * s;
     let sub_w = (pad_x + drag_w - sub_x).max(0.0);
     if sub_w > 18.0 * s {
         draw_text(
@@ -721,10 +749,10 @@ unsafe fn render_calendar_section(
             pad_y,
             sub_w,
             hdr_h,
-            9.2 * s,
+            9.6 * s,
             false,
             pal.text_muted,
-            Some(pal.text_shadow),
+            pal.text_shadow,
             ALIGN_NEAR,
             ALIGN_CENTER,
             false,
@@ -840,10 +868,10 @@ unsafe fn render_calendar_section(
             cur_y,
             m_w * 0.72,
             strip_h,
-            9.5 * s,
+            9.8 * s,
             true,
             pal.text_secondary,
-            Some(pal.text_shadow),
+            pal.text_shadow,
             ALIGN_NEAR,
             ALIGN_CENTER,
             false,
@@ -856,10 +884,10 @@ unsafe fn render_calendar_section(
             cur_y,
             m_w - 11.0 * s,
             strip_h,
-            11.2 * s,
+            12.0 * s,
             true,
             val_color,
-            Some(pal.text_shadow),
+            pal.text_shadow,
             ALIGN_FAR,
             ALIGN_CENTER,
             false,
@@ -896,7 +924,7 @@ unsafe fn render_calendar_section(
             9.2 * s,
             false,
             pal.text_primary,
-            Some(pal.text_shadow),
+            pal.text_shadow,
             ALIGN_NEAR,
             ALIGN_CENTER,
             false,
@@ -931,7 +959,7 @@ unsafe fn render_calendar_section(
         15.0 * s,
         true,
         if hov_prev { pal.text_primary } else { pal.text_secondary },
-        Some(pal.text_shadow),
+        pal.text_shadow,
         ALIGN_CENTER,
         ALIGN_CENTER,
         false,
@@ -960,7 +988,7 @@ unsafe fn render_calendar_section(
         15.0 * s,
         true,
         if hov_next { pal.text_primary } else { pal.text_secondary },
-        Some(pal.text_shadow),
+        pal.text_shadow,
         ALIGN_CENTER,
         ALIGN_CENTER,
         false,
@@ -973,7 +1001,7 @@ unsafe fn render_calendar_section(
         action: HitAction::NextMonth,
     });
 
-    let hn_w = 52.0 * s;
+    let hn_w = 56.0 * s;
     let hn_x = next_x - hn_w - 4.0 * s;
     let hov_hn = hover == Some(&HitAction::Today);
     fill_round_rect(
@@ -1003,10 +1031,10 @@ unsafe fn render_calendar_section(
         cp_y + 1.0 * s,
         hn_w,
         nav_h - 2.0 * s,
-        9.4 * s,
+        9.8 * s,
         true,
         if hov_hn { pal.accent } else { pal.text_primary },
-        Some(pal.text_shadow),
+        pal.text_shadow,
         ALIGN_CENTER,
         ALIGN_CENTER,
         false,
@@ -1031,10 +1059,10 @@ unsafe fn render_calendar_section(
         cp_y,
         m_w,
         nav_h,
-        11.6 * s,
+        12.2 * s,
         true,
         pal.text_primary,
-        Some(pal.text_shadow),
+        pal.text_shadow,
         ALIGN_NEAR,
         ALIGN_CENTER,
         false,
@@ -1059,10 +1087,10 @@ unsafe fn render_calendar_section(
             wd_y,
             col_w,
             wd_h,
-            9.4 * s,
+            10.0 * s,
             true,
             col,
-            Some(pal.text_shadow),
+            pal.text_shadow,
             ALIGN_CENTER,
             ALIGN_CENTER,
             false,
@@ -1097,10 +1125,10 @@ unsafe fn render_calendar_section(
             leg_y,
             (slot_w - 9.2 * s).max(16.0 * s),
             leg_h,
-            9.2 * s,
+            9.6 * s,
             false,
             pal.text_muted,
-            Some(pal.text_shadow),
+            pal.text_shadow,
             ALIGN_NEAR,
             ALIGN_CENTER,
             false,
@@ -1140,7 +1168,7 @@ unsafe fn render_calendar_section(
         let num_col = if cell.is_today {
             pal.accent
         } else if !cell.is_current_month {
-            (pal.text_muted & 0x00FF_FFFF) | 0x7A00_0000
+            (pal.text_muted & 0x00FF_FFFF) | 0x9E00_0000
         } else {
             pal.text_primary
         };
@@ -1154,10 +1182,10 @@ unsafe fn render_calendar_section(
             cy + 0.5 * s,
             cw_cell,
             num_h,
-            11.0 * s,
-            cell.is_today || cell.status.is_some(),
+            11.8 * s,
+            cell.is_current_month || cell.is_today,
             num_col,
-            Some(pal.text_shadow),
+            pal.text_shadow,
             ALIGN_CENTER,
             ALIGN_CENTER,
             false,
@@ -1179,14 +1207,14 @@ unsafe fn render_calendar_section(
                     g,
                     family,
                     &cell.report_count.to_string(),
-                    bar_x + bar_w + 1.5 * s,
-                    bar_y - 3.0 * s,
-                    11.0 * s,
-                    8.5 * s,
-                    7.8 * s,
+                    bar_x + bar_w + 2.0 * s,
+                    bar_y - 3.5 * s,
+                    12.0 * s,
+                    10.0 * s,
+                    8.6 * s,
                     true,
-                    pal.text_secondary,
-                    Some(pal.text_shadow),
+                    pal.text_primary,
+                    pal.text_shadow,
                     ALIGN_NEAR,
                     ALIGN_CENTER,
                     false,
@@ -1390,15 +1418,15 @@ unsafe fn render_bottom_list(
         );
 
         let tc = tag_color(pal, rep.tag);
-        draw_text(g, family, &rep.doc_code, x + pad + 7.0 * s, cy + 4.0 * s, card_w * 0.56, 14.0 * s, 10.2 * s, true, pal.text_primary, None, ALIGN_NEAR, ALIGN_CENTER, false);
-        draw_text(g, family, &rep.count_label, x + pad + card_w * 0.52, cy + 4.0 * s, card_w * 0.48 - 7.0 * s, 14.0 * s, 9.2 * s, true, tc, None, ALIGN_FAR, ALIGN_CENTER, false);
+        draw_text(g, family, &rep.doc_code, x + pad + 7.0 * s, cy + 4.0 * s, card_w * 0.56, 14.0 * s, 10.8 * s, true, pal.text_primary, None, ALIGN_NEAR, ALIGN_CENTER, false);
+        draw_text(g, family, &rep.count_label, x + pad + card_w * 0.52, cy + 4.0 * s, card_w * 0.48 - 7.0 * s, 14.0 * s, 9.6 * s, true, tc, None, ALIGN_FAR, ALIGN_CENTER, false);
 
         let summary = if rep.doc.summary.is_empty() {
             "(Không có trích yếu)"
         } else {
             &rep.doc.summary
         };
-        draw_text(g, family, summary, x + pad + 7.0 * s, cy + 19.0 * s, card_w - 14.0 * s, 15.0 * s, 9.6 * s, false, pal.text_secondary, None, ALIGN_NEAR, ALIGN_CENTER, false);
+        draw_text(g, family, summary, x + pad + 7.0 * s, cy + 19.0 * s, card_w - 14.0 * s, 15.0 * s, 9.9 * s, false, pal.text_secondary, None, ALIGN_NEAR, ALIGN_CENTER, false);
 
         let agency = if rep.doc.agency.is_empty() { "Chưa rõ cơ quan" } else { &rep.doc.agency };
         let right_meta = if input.list_mode == ListMode::Day {
@@ -1406,8 +1434,8 @@ unsafe fn render_bottom_list(
         } else {
             format!("{} · {}", display_date(&rep.due_date), rep.kind)
         };
-        draw_text(g, family, agency, x + pad + 7.0 * s, cy + 34.0 * s, card_w * 0.52, 13.0 * s, 8.8 * s, false, pal.text_muted, None, ALIGN_NEAR, ALIGN_CENTER, false);
-        draw_text(g, family, &right_meta, x + pad + card_w * 0.48, cy + 34.0 * s, card_w * 0.52 - 7.0 * s, 13.0 * s, 8.8 * s, false, pal.text_muted, None, ALIGN_FAR, ALIGN_CENTER, false);
+        draw_text(g, family, agency, x + pad + 7.0 * s, cy + 34.0 * s, card_w * 0.52, 13.0 * s, 9.0 * s, false, pal.text_muted, None, ALIGN_NEAR, ALIGN_CENTER, false);
+        draw_text(g, family, &right_meta, x + pad + card_w * 0.48, cy + 34.0 * s, card_w * 0.52 - 7.0 * s, 13.0 * s, 9.0 * s, false, pal.text_muted, None, ALIGN_FAR, ALIGN_CENTER, false);
 
         let hit_top = cy.max(body_y);
         let hit_bot = (cy + card_h).min(body_y + body_h);

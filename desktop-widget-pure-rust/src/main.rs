@@ -60,9 +60,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-const DEFAULT_LOGICAL_W: f32 = 332.0; // comfortable width so "THÁNG 12/2026", "Hôm nay", "≤ 7 ngày" never clip
-const CALENDAR_LOGICAL_H: f32 = 278.0; // compact calendar face at top
-const PANEL_EXTRA_LOGICAL_H: f32 = 148.0; // docked report list/detail panel directly below calendar
+const DEFAULT_LOGICAL_W: f32 = 352.0; // balanced width matching Tauri widget proportions for crisp bold text
+const CALENDAR_LOGICAL_H: f32 = 292.0; // compact calendar face at top
+const PANEL_EXTRA_LOGICAL_H: f32 = 152.0; // docked report list/detail panel directly below calendar
 
 const WM_APP_TRAY: u32 = WM_APP + 1;
 const WM_APP_SYNC_DONE: u32 = WM_APP + 2;
