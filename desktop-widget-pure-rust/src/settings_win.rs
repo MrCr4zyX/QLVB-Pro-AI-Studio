@@ -1,6 +1,6 @@
 use crate::desktop_pin::{is_autostart_enabled, set_autostart_enabled};
 use crate::sync::{decode_quick_bundle, is_valid_apps_script_url, resolve_data_dir, WidgetConfig};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
@@ -35,7 +35,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     ES_MULTILINE, ES_PASSWORD, IDC_ARROW, SM_CXSCREEN, SM_CYSCREEN, SWP_NOSIZE, SWP_NOZORDER,
     SW_SHOW, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEMOVE, WM_PAINT, WM_SETFONT, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_POPUP,
-    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    WS_TABSTOP, WS_VISIBLE,
 };
 
 pub const WM_APP_SETTINGS_VISUAL: u32 = WM_APP + 10;
@@ -56,6 +56,7 @@ const EN_KILLFOCUS: u32 = 0x0200;
 const WM_ERASEBKGND: u32 = 0x0014;
 const WM_SETICON: u32 = 0x0080;
 const WM_CTLCOLOREDIT: u32 = 0x0133;
+const WM_CTLCOLORSTATIC: u32 = 0x0138;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const ICON_SMALL: usize = 0;
 const ICON_BIG: usize = 1;
@@ -124,7 +125,6 @@ const TOG_LOCK_Y: f32 = 627.0;
 const FOOTER_Y: f32 = 660.0;
 const FOOTER_BTN_H: f32 = 26.0;
 
-// Palette (mirrors QLVB Calendar dark obsidian glass)
 const fn argb(a: u8, r: u8, g: u8, b: u8) -> u32 {
     ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
 }
@@ -133,29 +133,109 @@ const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
 }
 
-const COL_BG: u32 = argb(255, 11, 17, 32); // #0B1120
-const COL_HDR: u32 = argb(255, 15, 23, 42); // #0F172A
-const COL_CARD: u32 = argb(255, 17, 25, 44); // #11192C
-const COL_INPUT: u32 = argb(255, 10, 15, 28); // #0A0F1C
-const COL_INPUT_GDI: COLORREF = rgb(10, 15, 28);
-const COL_INPUT_TEXT_GDI: COLORREF = rgb(248, 250, 252);
-const COL_BORDER: u32 = argb(255, 39, 53, 79); // #27354F
-const COL_BORDER_SUBTLE: u32 = argb(255, 30, 41, 59); // #1E293B
-const COL_ACCENT: u32 = argb(255, 56, 189, 248); // #38BDF8
-const COL_ACCENT_BTN: u32 = argb(255, 2, 132, 199); // #0284C7
-const COL_ACCENT_BTN_HOV: u32 = argb(255, 14, 165, 233); // #0EA5E9
-const COL_ACCENT_SOFT: u32 = argb(52, 56, 189, 248);
-const COL_ACCENT_BORDER: u32 = argb(190, 56, 189, 248);
-const COL_SEC_BTN: u32 = argb(255, 26, 36, 58);
-const COL_SEC_BTN_HOV: u32 = argb(255, 36, 49, 77);
-const COL_TRACK: u32 = argb(255, 30, 41, 59);
-const COL_TOGGLE_OFF: u32 = argb(255, 45, 58, 84);
-const COL_TEXT: u32 = argb(255, 255, 255, 255);
-const COL_TEXT_SEC: u32 = argb(255, 226, 232, 240);
-const COL_TEXT_MUTED: u32 = argb(255, 148, 163, 184);
-const COL_SUCCESS: u32 = argb(255, 52, 211, 153);
-const COL_ERROR: u32 = argb(255, 248, 113, 113);
-const COL_DANGER_HOV: u32 = argb(195, 239, 68, 68);
+struct SettingsPalette {
+    bg: u32,
+    hdr: u32,
+    card: u32,
+    input: u32,
+    input_gdi: COLORREF,
+    input_text_gdi: COLORREF,
+    border: u32,
+    border_subtle: u32,
+    accent: u32,
+    accent_btn: u32,
+    accent_btn_hov: u32,
+    accent_soft: u32,
+    accent_border: u32,
+    sec_btn: u32,
+    sec_btn_hov: u32,
+    track: u32,
+    toggle_off: u32,
+    text: u32,
+    text_sec: u32,
+    text_muted: u32,
+    on_primary: u32,
+    success: u32,
+    error: u32,
+    danger_hov: u32,
+    hover_wash: u32,
+    hdr_top_line: u32,
+    sun_active_bg: u32,
+    sun_active_fg: u32,
+    sun_active_bdr: u32,
+}
+
+const DARK_PAL: SettingsPalette = SettingsPalette {
+    bg: argb(255, 11, 17, 32),           // #0B1120
+    hdr: argb(255, 15, 23, 42),          // #0F172A
+    card: argb(255, 17, 25, 44),         // #11192C
+    input: argb(255, 10, 15, 28),        // #0A0F1C
+    input_gdi: rgb(10, 15, 28),
+    input_text_gdi: rgb(248, 250, 252),
+    border: argb(255, 39, 53, 79),       // #27354F
+    border_subtle: argb(255, 30, 41, 59), // #1E293B
+    accent: argb(255, 56, 189, 248),     // #38BDF8
+    accent_btn: argb(255, 2, 132, 199),  // #0284C7
+    accent_btn_hov: argb(255, 14, 165, 233), // #0EA5E9
+    accent_soft: argb(52, 56, 189, 248),
+    accent_border: argb(190, 56, 189, 248),
+    sec_btn: argb(255, 26, 36, 58),
+    sec_btn_hov: argb(255, 36, 49, 77),
+    track: argb(255, 30, 41, 59),
+    toggle_off: argb(255, 45, 58, 84),
+    text: argb(255, 255, 255, 255),
+    text_sec: argb(255, 226, 232, 240),
+    text_muted: argb(255, 148, 163, 184),
+    on_primary: argb(255, 255, 255, 255),
+    success: argb(255, 52, 211, 153),
+    error: argb(255, 248, 113, 113),
+    danger_hov: argb(200, 239, 68, 68),
+    hover_wash: argb(28, 255, 255, 255),
+    hdr_top_line: argb(135, 56, 189, 248),
+    sun_active_bg: argb(54, 245, 158, 11),
+    sun_active_fg: argb(255, 245, 158, 11),
+    sun_active_bdr: argb(175, 245, 158, 11),
+};
+
+const LIGHT_PAL: SettingsPalette = SettingsPalette {
+    bg: argb(255, 238, 242, 247),         // #EEF2F7
+    hdr: argb(255, 255, 255, 255),        // #FFFFFF
+    card: argb(255, 255, 255, 255),       // #FFFFFF
+    input: argb(255, 241, 245, 249),      // #F1F5F9
+    input_gdi: rgb(241, 245, 249),
+    input_text_gdi: rgb(15, 23, 42),
+    border: argb(255, 203, 213, 225),     // #CBD5E1
+    border_subtle: argb(255, 226, 232, 240), // #E2E8F0
+    accent: argb(255, 2, 132, 199),       // #0284C7
+    accent_btn: argb(255, 2, 132, 199),
+    accent_btn_hov: argb(255, 3, 105, 161),
+    accent_soft: argb(32, 2, 132, 199),
+    accent_border: argb(170, 2, 132, 199),
+    sec_btn: argb(255, 241, 245, 249),
+    sec_btn_hov: argb(255, 226, 232, 240),
+    track: argb(255, 203, 213, 225),
+    toggle_off: argb(255, 203, 213, 225),
+    text: argb(255, 15, 23, 42),
+    text_sec: argb(255, 51, 65, 85),
+    text_muted: argb(255, 100, 116, 139),
+    on_primary: argb(255, 255, 255, 255),
+    success: argb(255, 5, 150, 105),
+    error: argb(255, 220, 38, 38),
+    danger_hov: argb(220, 239, 68, 68),
+    hover_wash: argb(18, 15, 23, 42),
+    hdr_top_line: argb(165, 2, 132, 199),
+    sun_active_bg: argb(42, 245, 158, 11),
+    sun_active_fg: argb(255, 217, 119, 6),
+    sun_active_bdr: argb(165, 217, 119, 6),
+};
+
+fn active_palette(ui_dark: bool) -> &'static SettingsPalette {
+    if ui_dark {
+        &DARK_PAL
+    } else {
+        &LIGHT_PAL
+    }
+}
 
 const STATUS_INFO: u8 = 0;
 const STATUS_SUCCESS: u8 = 1;
@@ -164,6 +244,8 @@ const STATUS_ERROR: u8 = 2;
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum HitId {
     DragHeader,
+    ThemeMoon,
+    ThemeSun,
     CloseHeader,
     CloseFooter,
     ApplyBundle,
@@ -201,6 +283,7 @@ struct SettingsCtx {
     scale: f32,
     width: u32,
     height: u32,
+    ui_dark: bool,
     edit_font: HFONT,
     edit_brush: HBRUSH,
     secret_hidden: bool,
@@ -225,7 +308,7 @@ struct SettingsCtx {
     hover: Option<HitId>,
     tracking_leave: bool,
     dragging_win: bool,
-    dragging_slider: Option<u8>, // 0=blur, 1=tint
+    dragging_slider: Option<u8>,
     drag_start_cursor: POINT,
     drag_start_win: POINT,
     hits: Vec<HitRect>,
@@ -235,6 +318,11 @@ struct SettingsCtx {
 thread_local! {
     static SETTINGS_CTX: RefCell<Option<SettingsCtx>> = const { RefCell::new(None) };
     static CLASS_REGISTERED: RefCell<bool> = const { RefCell::new(false) };
+    // Standalone EDIT paint style initialized BEFORE CreateWindowExW so the very first
+    // WM_CTLCOLOREDIT never falls back to DefWindowProcW's bright white brush!
+    static ACTIVE_EDIT_BRUSH: Cell<isize> = const { Cell::new(0) };
+    static ACTIVE_EDIT_BG: Cell<COLORREF> = const { Cell::new(DARK_PAL.input_gdi) };
+    static ACTIVE_EDIT_FG: Cell<COLORREF> = const { Cell::new(DARK_PAL.input_text_gdi) };
 }
 
 fn to_wide(s: &str) -> Vec<u16> {
@@ -268,6 +356,56 @@ unsafe fn get_window_text(hwnd: HWND) -> String {
 unsafe fn set_text(hwnd: HWND, text: &str) {
     let w = to_wide_z(text);
     SetWindowTextW(hwnd, w.as_ptr());
+}
+
+unsafe fn apply_dwm_frame(hwnd: HWND, ui_dark: bool) {
+    let dark: i32 = if ui_dark { 1 } else { 0 };
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+        &dark as *const i32 as *const _,
+        std::mem::size_of::<i32>() as u32,
+    );
+    let corner: i32 = DWMWCP_ROUND;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+        &corner as *const i32 as *const _,
+        std::mem::size_of::<i32>() as u32,
+    );
+    let border_col: COLORREF = if ui_dark {
+        rgb(44, 62, 92)
+    } else {
+        rgb(203, 213, 225)
+    };
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_BORDER_COLOR,
+        &border_col as *const COLORREF as *const _,
+        std::mem::size_of::<COLORREF>() as u32,
+    );
+}
+
+unsafe fn sync_edit_brush(ctx: &mut SettingsCtx) {
+    let pal = active_palette(ctx.ui_dark);
+    let new_brush = CreateSolidBrush(pal.input_gdi);
+    let old_brush = ctx.edit_brush;
+    ctx.edit_brush = new_brush;
+    ACTIVE_EDIT_BRUSH.with(|b| b.set(new_brush as isize));
+    ACTIVE_EDIT_BG.with(|c| c.set(pal.input_gdi));
+    ACTIVE_EDIT_FG.with(|c| c.set(pal.input_text_gdi));
+    if !old_brush.is_null() {
+        DeleteObject(old_brush as _);
+    }
+}
+
+unsafe fn refresh_edit_controls(hwnd: HWND, ctrl_bundle: HWND, ctrl_url: HWND, ctrl_secret: HWND) {
+    for h in [ctrl_bundle, ctrl_url, ctrl_secret] {
+        if !h.is_null() {
+            InvalidateRect(h, null(), 1);
+        }
+    }
+    InvalidateRect(hwnd, null(), 0);
 }
 
 unsafe fn create_edit(
@@ -421,6 +559,15 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
             CLASS_REGISTERED.with(|r| *r.borrow_mut() = true);
         }
 
+        let ui_dark = cfg.theme != "light";
+        let pal = active_palette(ui_dark);
+
+        // Initialize EDIT brush & colors BEFORE CreateWindowExW so no white paint ever happens!
+        let edit_brush = CreateSolidBrush(pal.input_gdi);
+        ACTIVE_EDIT_BRUSH.with(|b| b.set(edit_brush as isize));
+        ACTIVE_EDIT_BG.with(|c| c.set(pal.input_gdi));
+        ACTIVE_EDIT_FG.with(|c| c.set(pal.input_text_gdi));
+
         let dpi = GetDpiForSystem().max(96) as f32;
         let scale = dpi / 96.0;
         let w = (WIN_W * scale).round() as u32;
@@ -432,11 +579,12 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
         let y = ((scr_h - h as i32) / 2).max(16);
 
         let title = to_wide_z("Cài đặt QLVB Calendar");
+        // Create initially hidden (no WS_VISIBLE) so SETTINGS_CTX is ready before first paint
         let hwnd = CreateWindowExW(
             0,
             cls_name.as_ptr(),
             title.as_ptr(),
-            WS_POPUP | WS_CLIPCHILDREN | WS_VISIBLE,
+            WS_POPUP | WS_CLIPCHILDREN,
             x,
             y,
             w as i32,
@@ -447,6 +595,8 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
             null(),
         );
         if hwnd.is_null() {
+            DeleteObject(edit_brush as _);
+            ACTIVE_EDIT_BRUSH.with(|b| b.set(0));
             return;
         }
 
@@ -455,42 +605,20 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
             SendMessageW(hwnd, WM_SETICON, ICON_BIG, app_icon as LPARAM);
         }
 
-        // Native Windows 11 dark titlebar + crisp rounded corners & shadow
-        let dark: i32 = 1;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-            &dark as *const i32 as *const _,
-            std::mem::size_of::<i32>() as u32,
-        );
-        let corner: i32 = DWMWCP_ROUND;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-            &corner as *const i32 as *const _,
-            std::mem::size_of::<i32>() as u32,
-        );
-        let border_col: COLORREF = rgb(44, 62, 92);
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_BORDER_COLOR,
-            &border_col as *const COLORREF as *const _,
-            std::mem::size_of::<COLORREF>() as u32,
-        );
+        apply_dwm_frame(hwnd, ui_dark);
 
         let edit_font = make_edit_font(scale);
-        let edit_brush = CreateSolidBrush(COL_INPUT_GDI);
-
         let pad_in = 8.0;
+        // NOTE: No WS_VSCROLL on bundle box so Windows never paints an ugly bright white scrollbar strip!
         let ctrl_bundle = create_edit(
             hinst,
             hwnd,
             "",
-            ES_MULTILINE as u32 | ES_AUTOVSCROLL | WS_VSCROLL,
+            ES_MULTILINE as u32 | ES_AUTOVSCROLL,
             sp(INNER_X + pad_in, scale),
-            sp(BUNDLE_Y + 5.0, scale),
+            sp(BUNDLE_Y + 4.0, scale),
             sp(INNER_W - pad_in * 2.0, scale),
-            sp(BUNDLE_H - 10.0, scale),
+            sp(BUNDLE_H - 8.0, scale),
             ID_BUNDLE_EDIT,
             edit_font,
             65535,
@@ -501,9 +629,9 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
             &cfg.web_app_url,
             ES_AUTOHSCROLL as u32,
             sp(INNER_X + pad_in, scale),
-            sp(URL_Y + 5.0, scale),
+            sp(URL_Y + 4.0, scale),
             sp(INNER_W - pad_in * 2.0, scale),
-            sp(URL_H - 10.0, scale),
+            sp(URL_H - 8.0, scale),
             ID_URL_EDIT,
             edit_font,
             4096,
@@ -515,9 +643,9 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
             &cfg.secret,
             ES_AUTOHSCROLL as u32 | ES_PASSWORD as u32,
             sp(INNER_X + pad_in, scale),
-            sp(SECRET_Y + 5.0, scale),
+            sp(SECRET_Y + 4.0, scale),
             sp(secret_box_w - pad_in * 2.0, scale),
-            sp(SECRET_H - 10.0, scale),
+            sp(SECRET_H - 8.0, scale),
             ID_SECRET_EDIT,
             edit_font,
             512,
@@ -536,6 +664,7 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
                 scale,
                 width: w,
                 height: h,
+                ui_dark,
                 edit_font,
                 edit_brush,
                 secret_hidden: true,
@@ -571,7 +700,8 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
             });
         });
 
-        InvalidateRect(hwnd, null(), 0);
+        ShowWindow(hwnd, SW_SHOW);
+        refresh_edit_controls(hwnd, ctrl_bundle, ctrl_url, ctrl_secret);
         SetForegroundWindow(hwnd);
     }
 }
@@ -692,10 +822,40 @@ unsafe fn draw_cal_icon(g: *mut GpGraphics, x: f32, y: f32, sz: f32, col: u32) {
     draw_line(g, x + sz * 0.66, y + sz * 0.12, x + sz * 0.66, y + sz * 0.30, col, sw);
 }
 
+unsafe fn draw_sun_icon(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, col: u32) {
+    let core = r * 0.44;
+    fill_rr(g, cx - core, cy - core, core * 2.0, core * 2.0, core, col);
+    let r1 = r * 0.70;
+    let r2 = r * 1.00;
+    let sw = (1.35 * r / 6.5).max(1.1);
+    for i in 0..8 {
+        let ang = (i as f32) * std::f32::consts::FRAC_PI_4;
+        draw_line(
+            g,
+            cx + ang.cos() * r1,
+            cy + ang.sin() * r1,
+            cx + ang.cos() * r2,
+            cy + ang.sin() * r2,
+            col,
+            sw,
+        );
+    }
+}
+
+unsafe fn draw_moon_icon(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, fg: u32, cutout_bg: u32) {
+    let outer = r * 0.86;
+    fill_rr(g, cx - outer, cy - outer, outer * 2.0, outer * 2.0, outer, fg);
+    let inner = r * 0.72;
+    let ox = cx + r * 0.34;
+    let oy = cy - r * 0.28;
+    fill_rr(g, ox - inner, oy - inner, inner * 2.0, inner * 2.0, inner, cutout_bg);
+}
+
 #[allow(clippy::too_many_arguments)]
 unsafe fn draw_button(
     g: *mut GpGraphics,
     family: *const GpFontFamily,
+    pal: &SettingsPalette,
     s: f32,
     lx: f32,
     ly: f32,
@@ -707,19 +867,20 @@ unsafe fn draw_button(
     font_size: f32,
 ) {
     let bg = if primary {
-        if hovered { COL_ACCENT_BTN_HOV } else { COL_ACCENT_BTN }
+        if hovered { pal.accent_btn_hov } else { pal.accent_btn }
     } else if hovered {
-        COL_SEC_BTN_HOV
+        pal.sec_btn_hov
     } else {
-        COL_SEC_BTN
+        pal.sec_btn
     };
     let bdr = if primary {
         if hovered { argb(255, 125, 211, 252) } else { argb(180, 56, 189, 248) }
     } else if hovered {
-        argb(255, 71, 95, 134)
+        pal.accent_border
     } else {
-        COL_BORDER
+        pal.border
     };
+    let tc = if primary { pal.on_primary } else { pal.text };
     fill_rr(g, lx * s, ly * s, lw * s, lh * s, 7.0 * s, bg);
     stroke_rr(g, lx * s, ly * s, lw * s, lh * s, 7.0 * s, bdr, 1.0);
     draw_txt(
@@ -732,7 +893,7 @@ unsafe fn draw_button(
         lh * s,
         font_size * s,
         primary,
-        COL_TEXT,
+        tc,
         ALIGN_CENTER,
         ALIGN_CENTER,
         false,
@@ -743,6 +904,7 @@ unsafe fn draw_button(
 unsafe fn draw_pill_choice(
     g: *mut GpGraphics,
     family: *const GpFontFamily,
+    pal: &SettingsPalette,
     s: f32,
     lx: f32,
     ly: f32,
@@ -753,25 +915,25 @@ unsafe fn draw_pill_choice(
     hovered: bool,
 ) {
     let bg = if active {
-        COL_ACCENT_SOFT
+        pal.accent_soft
     } else if hovered {
-        COL_SEC_BTN_HOV
+        pal.sec_btn_hov
     } else {
-        COL_INPUT
+        pal.input
     };
     let bdr = if active {
-        COL_ACCENT_BORDER
+        pal.accent_border
     } else if hovered {
-        argb(255, 71, 95, 134)
+        pal.border
     } else {
-        COL_BORDER_SUBTLE
+        pal.border_subtle
     };
     let tc = if active {
-        COL_ACCENT
+        pal.accent
     } else if hovered {
-        COL_TEXT
+        pal.text
     } else {
-        COL_TEXT_MUTED
+        pal.text_muted
     };
     fill_rr(g, lx * s, ly * s, lw * s, lh * s, 6.0 * s, bg);
     stroke_rr(g, lx * s, ly * s, lw * s, lh * s, 6.0 * s, bdr, 1.0);
@@ -795,6 +957,7 @@ unsafe fn draw_pill_choice(
 #[allow(clippy::too_many_arguments)]
 unsafe fn draw_slider(
     g: *mut GpGraphics,
+    pal: &SettingsPalette,
     s: f32,
     lx: f32,
     ly: f32,
@@ -813,7 +976,7 @@ unsafe fn draw_slider(
     let usable_w = (tw - knob_r * 2.0).max(1.0);
     let kx = tx + knob_r + usable_w * frac;
 
-    fill_rr(g, tx, cy - track_h * 0.5, tw, track_h, track_h * 0.5, COL_TRACK);
+    fill_rr(g, tx, cy - track_h * 0.5, tw, track_h, track_h * 0.5, pal.track);
     if frac > 0.005 {
         fill_rr(
             g,
@@ -822,7 +985,7 @@ unsafe fn draw_slider(
             (kx - tx).max(track_h),
             track_h,
             track_h * 0.5,
-            COL_ACCENT_BTN_HOV,
+            pal.accent_btn_hov,
         );
     }
     if hovered {
@@ -833,17 +996,18 @@ unsafe fn draw_slider(
             (knob_r + 3.0 * s) * 2.0,
             (knob_r + 3.0 * s) * 2.0,
             knob_r + 3.0 * s,
-            argb(55, 56, 189, 248),
+            pal.accent_soft,
         );
     }
-    fill_rr(g, kx - knob_r, cy - knob_r, knob_r * 2.0, knob_r * 2.0, knob_r, COL_TEXT);
-    stroke_rr(g, kx - knob_r, cy - knob_r, knob_r * 2.0, knob_r * 2.0, knob_r, COL_ACCENT, 1.8 * s.min(1.3));
+    fill_rr(g, kx - knob_r, cy - knob_r, knob_r * 2.0, knob_r * 2.0, knob_r, argb(255, 255, 255, 255));
+    stroke_rr(g, kx - knob_r, cy - knob_r, knob_r * 2.0, knob_r * 2.0, knob_r, pal.accent, 1.8 * s.min(1.3));
 }
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn draw_toggle_row(
     g: *mut GpGraphics,
     family: *const GpFontFamily,
+    pal: &SettingsPalette,
     s: f32,
     lx: f32,
     ly: f32,
@@ -854,7 +1018,7 @@ unsafe fn draw_toggle_row(
     hovered: bool,
 ) {
     if hovered {
-        fill_rr(g, (lx - 6.0) * s, ly * s, (lw + 12.0) * s, lh * s, 6.0 * s, argb(30, 255, 255, 255));
+        fill_rr(g, (lx - 6.0) * s, ly * s, (lw + 12.0) * s, lh * s, 6.0 * s, pal.hover_wash);
     }
     draw_txt(
         g,
@@ -866,7 +1030,7 @@ unsafe fn draw_toggle_row(
         lh * s,
         10.4 * s,
         false,
-        if hovered { COL_TEXT } else { COL_TEXT_SEC },
+        if hovered { pal.text } else { pal.text_sec },
         ALIGN_NEAR,
         ALIGN_CENTER,
         false,
@@ -875,17 +1039,18 @@ unsafe fn draw_toggle_row(
     let sw_h = 16.0 * s;
     let sx = (lx + lw) * s - sw_w;
     let sy = (ly + lh * 0.5) * s - sw_h * 0.5;
-    fill_rr(g, sx, sy, sw_w, sw_h, sw_h * 0.5, if on { COL_ACCENT_BTN_HOV } else { COL_TOGGLE_OFF });
+    fill_rr(g, sx, sy, sw_w, sw_h, sw_h * 0.5, if on { pal.accent_btn_hov } else { pal.toggle_off });
     let knob = 12.0 * s;
     let kx = if on { sx + sw_w - knob - 2.0 * s } else { sx + 2.0 * s };
     let ky = sy + 2.0 * s;
-    fill_rr(g, kx, ky, knob, knob, knob * 0.5, COL_TEXT);
+    fill_rr(g, kx, ky, knob, knob, knob * 0.5, argb(255, 255, 255, 255));
 }
 
 unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     let w = ctx.width as i32;
     let h = ctx.height as i32;
     let s = ctx.scale;
+    let pal = active_palette(ctx.ui_dark);
     let total = (ctx.width * ctx.height * 4) as usize;
     if ctx.canvas_bgra.len() != total {
         ctx.canvas_bgra.resize(total, 0);
@@ -924,16 +1089,15 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     }
 
     // 1. Background + Header
-    fill_rr(g, 0.0, 0.0, w as f32, h as f32, 0.0, COL_BG);
-    fill_rr(g, 0.0, 0.0, w as f32, HDR_H * s, 0.0, COL_HDR);
-    draw_line(g, 0.0, HDR_H * s, w as f32, HDR_H * s, COL_BORDER_SUBTLE, 1.0);
-    // Subtle top sky highlight strip
-    draw_line(g, 0.0, 0.5, w as f32, 0.5, argb(130, 56, 189, 248), 1.5 * s.min(1.3));
+    fill_rr(g, 0.0, 0.0, w as f32, h as f32, 0.0, pal.bg);
+    fill_rr(g, 0.0, 0.0, w as f32, HDR_H * s, 0.0, pal.hdr);
+    draw_line(g, 0.0, HDR_H * s, w as f32, HDR_H * s, pal.border_subtle, 1.0);
+    draw_line(g, 0.0, 0.5, w as f32, 0.5, pal.hdr_top_line, 1.5 * s.min(1.3));
 
     // Header icon badge
-    fill_rr(g, 14.0 * s, 13.0 * s, 30.0 * s, 30.0 * s, 8.0 * s, COL_ACCENT_SOFT);
-    stroke_rr(g, 14.0 * s, 13.0 * s, 30.0 * s, 30.0 * s, 8.0 * s, COL_ACCENT_BORDER, 1.0);
-    draw_cal_icon(g, 20.0 * s, 19.0 * s, 18.0 * s, COL_ACCENT);
+    fill_rr(g, 14.0 * s, 13.0 * s, 30.0 * s, 30.0 * s, 8.0 * s, pal.accent_soft);
+    stroke_rr(g, 14.0 * s, 13.0 * s, 30.0 * s, 30.0 * s, 8.0 * s, pal.accent_border, 1.0);
+    draw_cal_icon(g, 20.0 * s, 19.0 * s, 18.0 * s, pal.accent);
 
     draw_txt(
         g,
@@ -941,11 +1105,11 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         "Cài đặt QLVB Calendar",
         52.0 * s,
         10.0 * s,
-        320.0 * s,
+        280.0 * s,
         20.0 * s,
-        13.5 * s,
+        13.2 * s,
         true,
-        COL_TEXT,
+        pal.text,
         ALIGN_NEAR,
         ALIGN_CENTER,
         false,
@@ -953,65 +1117,142 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     draw_txt(
         g,
         family,
-        "Thuần Rust · Không dùng WebView2 · Chỉnh trực tiếp",
+        "Thuần Rust · Không WebView2 · Chỉnh trực tiếp",
         52.0 * s,
         30.0 * s,
-        336.0 * s,
+        282.0 * s,
         16.0 * s,
-        9.6 * s,
+        9.4 * s,
         false,
-        COL_TEXT_MUTED,
+        pal.text_muted,
         ALIGN_NEAR,
         ALIGN_CENTER,
         false,
     );
 
+    // Header right buttons: [Moon] [Sun] [×]
+    let btn_sz = 26.0;
+    let btn_y = 15.0;
+    let close_x = WIN_W - 14.0 - btn_sz;
+    let sun_x = close_x - 6.0 - btn_sz;
+    let moon_x = sun_x - 5.0 - btn_sz;
+
+    // Moon (Dark mode)
+    let hov_moon = ctx.hover == Some(HitId::ThemeMoon);
+    let moon_active = ctx.ui_dark;
+    let moon_bg = if moon_active {
+        pal.accent_soft
+    } else if hov_moon {
+        pal.sec_btn_hov
+    } else {
+        pal.hdr
+    };
+    let moon_cutout = if moon_active {
+        // Blend cutout cleanly over hdr (#0F172A) + accent_soft (alpha 52 #38BDF8)
+        argb(255, 23, 57, 84)
+    } else if hov_moon {
+        pal.sec_btn_hov
+    } else {
+        pal.hdr
+    };
+    fill_rr(g, moon_x * s, btn_y * s, btn_sz * s, btn_sz * s, 7.0 * s, moon_bg);
+    if moon_active || hov_moon {
+        stroke_rr(
+            g,
+            moon_x * s,
+            btn_y * s,
+            btn_sz * s,
+            btn_sz * s,
+            7.0 * s,
+            if moon_active { pal.accent_border } else { pal.border },
+            1.0,
+        );
+    }
+    draw_moon_icon(
+        g,
+        (moon_x + btn_sz * 0.5) * s,
+        (btn_y + btn_sz * 0.5) * s,
+        6.8 * s,
+        if moon_active { pal.accent } else if hov_moon { pal.text } else { pal.text_muted },
+        moon_cutout,
+    );
+    ctx.hits.push(HitRect { x: moon_x, y: btn_y, w: btn_sz, h: btn_sz, id: HitId::ThemeMoon });
+
+    // Sun (Light mode)
+    let hov_sun = ctx.hover == Some(HitId::ThemeSun);
+    let sun_active = !ctx.ui_dark;
+    let sun_bg = if sun_active {
+        pal.sun_active_bg
+    } else if hov_sun {
+        pal.sec_btn_hov
+    } else {
+        pal.hdr
+    };
+    fill_rr(g, sun_x * s, btn_y * s, btn_sz * s, btn_sz * s, 7.0 * s, sun_bg);
+    if sun_active || hov_sun {
+        stroke_rr(
+            g,
+            sun_x * s,
+            btn_y * s,
+            btn_sz * s,
+            btn_sz * s,
+            7.0 * s,
+            if sun_active { pal.sun_active_bdr } else { pal.border },
+            1.0,
+        );
+    }
+    draw_sun_icon(
+        g,
+        (sun_x + btn_sz * 0.5) * s,
+        (btn_y + btn_sz * 0.5) * s,
+        6.8 * s,
+        if sun_active { pal.sun_active_fg } else if hov_sun { pal.text } else { pal.text_muted },
+    );
+    ctx.hits.push(HitRect { x: sun_x, y: btn_y, w: btn_sz, h: btn_sz, id: HitId::ThemeSun });
+
     // Close button `×`
-    let cx = WIN_W - 40.0;
-    let cy = 15.0;
-    let csz = 26.0;
     let hov_close = ctx.hover == Some(HitId::CloseHeader);
     fill_rr(
         g,
-        cx * s,
-        cy * s,
-        csz * s,
-        csz * s,
+        close_x * s,
+        btn_y * s,
+        btn_sz * s,
+        btn_sz * s,
         7.0 * s,
-        if hov_close { COL_DANGER_HOV } else { argb(0, 0, 0, 0) },
+        if hov_close { pal.danger_hov } else { argb(0, 0, 0, 0) },
     );
     draw_txt(
         g,
         family,
         "×",
-        cx * s,
-        (cy - 1.5) * s,
-        csz * s,
-        csz * s,
+        close_x * s,
+        (btn_y - 1.5) * s,
+        btn_sz * s,
+        btn_sz * s,
         17.0 * s,
         true,
-        if hov_close { COL_TEXT } else { COL_TEXT_MUTED },
+        if hov_close { argb(255, 255, 255, 255) } else { pal.text_muted },
         ALIGN_CENTER,
         ALIGN_CENTER,
         false,
     );
-    ctx.hits.push(HitRect { x: cx, y: cy, w: csz, h: csz, id: HitId::CloseHeader });
-    ctx.hits.push(HitRect { x: 0.0, y: 0.0, w: cx - 6.0, h: HDR_H, id: HitId::DragHeader });
+    ctx.hits.push(HitRect { x: close_x, y: btn_y, w: btn_sz, h: btn_sz, id: HitId::CloseHeader });
+    ctx.hits.push(HitRect { x: 0.0, y: 0.0, w: moon_x - 6.0, h: HDR_H, id: HitId::DragHeader });
 
     // 2. CARD 1: Đồng bộ Google Sheets
-    fill_rr(g, CARD_X * s, C1_Y * s, CARD_W * s, C1_H * s, 10.0 * s, COL_CARD);
-    stroke_rr(g, CARD_X * s, C1_Y * s, CARD_W * s, C1_H * s, 10.0 * s, COL_BORDER_SUBTLE, 1.0);
-    draw_txt(g, family, "ĐỒNG BỘ GOOGLE SHEETS", INNER_X * s, 77.0 * s, INNER_W * s, 16.0 * s, 9.6 * s, true, COL_ACCENT, ALIGN_NEAR, ALIGN_CENTER, false);
-    draw_txt(g, family, "Kết nối nhanh — dán mã QLVB_SYNC_V1:... từ QLVB PRO", INNER_X * s, 96.0 * s, INNER_W * s, 16.0 * s, 9.6 * s, false, COL_TEXT_SEC, ALIGN_NEAR, ALIGN_CENTER, false);
+    fill_rr(g, CARD_X * s, C1_Y * s, CARD_W * s, C1_H * s, 10.0 * s, pal.card);
+    stroke_rr(g, CARD_X * s, C1_Y * s, CARD_W * s, C1_H * s, 10.0 * s, pal.border_subtle, 1.0);
+    draw_txt(g, family, "ĐỒNG BỘ GOOGLE SHEETS", INNER_X * s, 77.0 * s, INNER_W * s, 16.0 * s, 9.6 * s, true, pal.accent, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Kết nối nhanh — dán mã QLVB_SYNC_V1:... từ QLVB PRO", INNER_X * s, 96.0 * s, INNER_W * s, 16.0 * s, 9.6 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
 
-    // Rounded well for bundle EDIT
-    let b_bdr = if ctx.focused_edit == ID_BUNDLE_EDIT { COL_ACCENT } else { COL_BORDER };
-    fill_rr(g, INNER_X * s, BUNDLE_Y * s, INNER_W * s, BUNDLE_H * s, 7.0 * s, COL_INPUT);
+    let b_bdr = if ctx.focused_edit == ID_BUNDLE_EDIT { pal.accent } else { pal.border };
+    fill_rr(g, INNER_X * s, BUNDLE_Y * s, INNER_W * s, BUNDLE_H * s, 7.0 * s, pal.input);
     stroke_rr(g, INNER_X * s, BUNDLE_Y * s, INNER_W * s, BUNDLE_H * s, 7.0 * s, b_bdr, if ctx.focused_edit == ID_BUNDLE_EDIT { 1.4 } else { 1.0 });
 
     draw_button(
         g,
         family,
+        pal,
         s,
         INNER_X,
         BTN_APPLY_Y,
@@ -1024,23 +1265,22 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     );
     ctx.hits.push(HitRect { x: INNER_X, y: BTN_APPLY_Y, w: INNER_W, h: BTN_APPLY_H, id: HitId::ApplyBundle });
 
-    draw_txt(g, family, "Hoặc cấu hình thủ công (Apps Script URL & SYNC_SECRET)", INNER_X * s, 206.0 * s, INNER_W * s, 15.0 * s, 9.5 * s, false, COL_TEXT_MUTED, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Hoặc cấu hình thủ công (Apps Script URL & SYNC_SECRET)", INNER_X * s, 206.0 * s, INNER_W * s, 15.0 * s, 9.5 * s, false, pal.text_muted, ALIGN_NEAR, ALIGN_CENTER, false);
 
-    // Rounded well for URL EDIT
-    let u_bdr = if ctx.focused_edit == ID_URL_EDIT { COL_ACCENT } else { COL_BORDER };
-    fill_rr(g, INNER_X * s, URL_Y * s, INNER_W * s, URL_H * s, 7.0 * s, COL_INPUT);
+    let u_bdr = if ctx.focused_edit == ID_URL_EDIT { pal.accent } else { pal.border };
+    fill_rr(g, INNER_X * s, URL_Y * s, INNER_W * s, URL_H * s, 7.0 * s, pal.input);
     stroke_rr(g, INNER_X * s, URL_Y * s, INNER_W * s, URL_H * s, 7.0 * s, u_bdr, if ctx.focused_edit == ID_URL_EDIT { 1.4 } else { 1.0 });
 
-    // Rounded well for Secret EDIT + Hiện/Ẩn button
     let sec_box_w = INNER_W - TOGGLE_SEC_W - 6.0;
-    let s_bdr = if ctx.focused_edit == ID_SECRET_EDIT { COL_ACCENT } else { COL_BORDER };
-    fill_rr(g, INNER_X * s, SECRET_Y * s, sec_box_w * s, SECRET_H * s, 7.0 * s, COL_INPUT);
+    let s_bdr = if ctx.focused_edit == ID_SECRET_EDIT { pal.accent } else { pal.border };
+    fill_rr(g, INNER_X * s, SECRET_Y * s, sec_box_w * s, SECRET_H * s, 7.0 * s, pal.input);
     stroke_rr(g, INNER_X * s, SECRET_Y * s, sec_box_w * s, SECRET_H * s, 7.0 * s, s_bdr, if ctx.focused_edit == ID_SECRET_EDIT { 1.4 } else { 1.0 });
 
     let tog_x = INNER_X + sec_box_w + 6.0;
     draw_button(
         g,
         family,
+        pal,
         s,
         tog_x,
         SECRET_Y,
@@ -1056,6 +1296,7 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     draw_button(
         g,
         family,
+        pal,
         s,
         INNER_X,
         BTN_SAVE_Y,
@@ -1069,9 +1310,9 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     ctx.hits.push(HitRect { x: INNER_X, y: BTN_SAVE_Y, w: INNER_W, h: BTN_SAVE_H, id: HitId::SaveSync });
 
     let st_col = match ctx.status_tone {
-        STATUS_SUCCESS => COL_SUCCESS,
-        STATUS_ERROR => COL_ERROR,
-        _ => COL_TEXT_MUTED,
+        STATUS_SUCCESS => pal.success,
+        STATUS_ERROR => pal.error,
+        _ => pal.text_muted,
     };
     draw_txt(
         g,
@@ -1090,16 +1331,16 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     );
 
     // 3. CARD 2: Kính mờ & Giao diện
-    fill_rr(g, CARD_X * s, C2_Y * s, CARD_W * s, C2_H * s, 10.0 * s, COL_CARD);
-    stroke_rr(g, CARD_X * s, C2_Y * s, CARD_W * s, C2_H * s, 10.0 * s, COL_BORDER_SUBTLE, 1.0);
-    draw_txt(g, family, "KÍNH MỜ & GIAO DIỆN", INNER_X * s, 368.0 * s, INNER_W * s, 16.0 * s, 9.6 * s, true, COL_ACCENT, ALIGN_NEAR, ALIGN_CENTER, false);
+    fill_rr(g, CARD_X * s, C2_Y * s, CARD_W * s, C2_H * s, 10.0 * s, pal.card);
+    stroke_rr(g, CARD_X * s, C2_Y * s, CARD_W * s, C2_H * s, 10.0 * s, pal.border_subtle, 1.0);
+    draw_txt(g, family, "KÍNH MỜ & GIAO DIỆN", INNER_X * s, 368.0 * s, INNER_W * s, 16.0 * s, 9.6 * s, true, pal.accent, ALIGN_NEAR, ALIGN_CENTER, false);
 
     let lbl_w = 82.0;
     let seg_x = INNER_X + lbl_w;
     let seg_w = INNER_W - lbl_w;
     let seg_gap = 5.0;
 
-    draw_txt(g, family, "Chế độ mờ", INNER_X * s, ROW_BLUR_Y * s, lbl_w * s, 24.0 * s, 10.2 * s, false, COL_TEXT_SEC, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Chế độ mờ", INNER_X * s, ROW_BLUR_Y * s, lbl_w * s, 24.0 * s, 10.2 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
     let b_idx: u8 = match ctx.blur_mode.as_str() {
         "dwm_blur" => 1,
         "acrylic" => 2,
@@ -1109,11 +1350,11 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     for (i, lbl) in ["Mờ nền sâu", "DWM Blur", "Acrylic Win11"].iter().enumerate() {
         let px = seg_x + i as f32 * (p3_w + seg_gap);
         let id = HitId::BlurMode(i as u8);
-        draw_pill_choice(g, family, s, px, ROW_BLUR_Y, p3_w, 24.0, lbl, b_idx == i as u8, ctx.hover.as_ref() == Some(&id));
+        draw_pill_choice(g, family, pal, s, px, ROW_BLUR_Y, p3_w, 24.0, lbl, b_idx == i as u8, ctx.hover.as_ref() == Some(&id));
         ctx.hits.push(HitRect { x: px, y: ROW_BLUR_Y, w: p3_w, h: 24.0, id });
     }
 
-    draw_txt(g, family, "Tông kính", INNER_X * s, ROW_THEME_Y * s, lbl_w * s, 24.0 * s, 10.2 * s, false, COL_TEXT_SEC, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Tông kính", INNER_X * s, ROW_THEME_Y * s, lbl_w * s, 24.0 * s, 10.2 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
     let t_idx: u8 = match ctx.theme.as_str() {
         "light" => 1,
         "clear" => 2,
@@ -1122,29 +1363,27 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     for (i, lbl) in ["Tối", "Sáng", "Trong suốt"].iter().enumerate() {
         let px = seg_x + i as f32 * (p3_w + seg_gap);
         let id = HitId::Theme(i as u8);
-        draw_pill_choice(g, family, s, px, ROW_THEME_Y, p3_w, 24.0, lbl, t_idx == i as u8, ctx.hover.as_ref() == Some(&id));
+        draw_pill_choice(g, family, pal, s, px, ROW_THEME_Y, p3_w, 24.0, lbl, t_idx == i as u8, ctx.hover.as_ref() == Some(&id));
         ctx.hits.push(HitRect { x: px, y: ROW_THEME_Y, w: p3_w, h: 24.0, id });
     }
 
-    // Blur radius slider
-    draw_txt(g, family, "Độ mờ nền (chế độ Mờ nền sâu)", INNER_X * s, 451.0 * s, (INNER_W - 64.0) * s, 15.0 * s, 9.8 * s, false, COL_TEXT_SEC, ALIGN_NEAR, ALIGN_CENTER, false);
-    draw_txt(g, family, &format!("{} px", ctx.blur_radius), (INNER_X + INNER_W - 62.0) * s, 451.0 * s, 62.0 * s, 15.0 * s, 10.4 * s, true, COL_ACCENT, ALIGN_FAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Độ mờ nền (chế độ Mờ nền sâu)", INNER_X * s, 451.0 * s, (INNER_W - 64.0) * s, 15.0 * s, 9.8 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, &format!("{} px", ctx.blur_radius), (INNER_X + INNER_W - 62.0) * s, 451.0 * s, 62.0 * s, 15.0 * s, 10.4 * s, true, pal.accent, ALIGN_FAR, ALIGN_CENTER, false);
     let hov_sb = ctx.hover == Some(HitId::SliderBlur) || ctx.dragging_slider == Some(0);
-    draw_slider(g, s, INNER_X, SLIDER_BLUR_Y, INNER_W, 18.0, ctx.blur_radius as f32, 36.0, hov_sb);
+    draw_slider(g, pal, s, INNER_X, SLIDER_BLUR_Y, INNER_W, 18.0, ctx.blur_radius as f32, 36.0, hov_sb);
     ctx.hits.push(HitRect { x: INNER_X - 4.0, y: SLIDER_BLUR_Y - 2.0, w: INNER_W + 8.0, h: 22.0, id: HitId::SliderBlur });
 
-    // Tint slider
-    draw_txt(g, family, "Độ phủ màu kính (kéo thấp để thấy blur rõ)", INNER_X * s, 491.0 * s, (INNER_W - 64.0) * s, 15.0 * s, 9.8 * s, false, COL_TEXT_SEC, ALIGN_NEAR, ALIGN_CENTER, false);
-    draw_txt(g, family, &format!("{}%", ctx.tint_pct), (INNER_X + INNER_W - 62.0) * s, 491.0 * s, 62.0 * s, 15.0 * s, 10.4 * s, true, COL_ACCENT, ALIGN_FAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Độ phủ màu kính (kéo thấp để thấy blur rõ)", INNER_X * s, 491.0 * s, (INNER_W - 64.0) * s, 15.0 * s, 9.8 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, &format!("{}%", ctx.tint_pct), (INNER_X + INNER_W - 62.0) * s, 491.0 * s, 62.0 * s, 15.0 * s, 10.4 * s, true, pal.accent, ALIGN_FAR, ALIGN_CENTER, false);
     let hov_st = ctx.hover == Some(HitId::SliderTint) || ctx.dragging_slider == Some(1);
-    draw_slider(g, s, INNER_X, SLIDER_TINT_Y, INNER_W, 18.0, ctx.tint_pct as f32, 85.0, hov_st);
+    draw_slider(g, pal, s, INNER_X, SLIDER_TINT_Y, INNER_W, 18.0, ctx.tint_pct as f32, 85.0, hov_st);
     ctx.hits.push(HitRect { x: INNER_X - 4.0, y: SLIDER_TINT_Y - 2.0, w: INNER_W + 8.0, h: 22.0, id: HitId::SliderTint });
 
     // 4. CARD 3: Hệ thống & Vị trí
-    fill_rr(g, CARD_X * s, C3_Y * s, CARD_W * s, C3_H * s, 10.0 * s, COL_CARD);
-    stroke_rr(g, CARD_X * s, C3_Y * s, CARD_W * s, C3_H * s, 10.0 * s, COL_BORDER_SUBTLE, 1.0);
+    fill_rr(g, CARD_X * s, C3_Y * s, CARD_W * s, C3_H * s, 10.0 * s, pal.card);
+    stroke_rr(g, CARD_X * s, C3_Y * s, CARD_W * s, C3_H * s, 10.0 * s, pal.border_subtle, 1.0);
 
-    draw_txt(g, family, "Tự đồng bộ", INNER_X * s, ROW_INT_Y * s, lbl_w * s, 23.0 * s, 10.2 * s, false, COL_TEXT_SEC, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Tự đồng bộ", INNER_X * s, ROW_INT_Y * s, lbl_w * s, 23.0 * s, 10.2 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
     let i_idx: u8 = match ctx.sync_interval_min {
         5 => 0,
         15 => 2,
@@ -1155,17 +1394,17 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     for (i, lbl) in ["5 phút", "10 phút", "15 phút", "30 phút"].iter().enumerate() {
         let px = seg_x + i as f32 * (p4_w + seg_gap);
         let id = HitId::Interval(i as u8);
-        draw_pill_choice(g, family, s, px, ROW_INT_Y, p4_w, 23.0, lbl, i_idx == i as u8, ctx.hover.as_ref() == Some(&id));
+        draw_pill_choice(g, family, pal, s, px, ROW_INT_Y, p4_w, 23.0, lbl, i_idx == i as u8, ctx.hover.as_ref() == Some(&id));
         ctx.hits.push(HitRect { x: px, y: ROW_INT_Y, w: p4_w, h: 23.0, id });
     }
 
-    draw_toggle_row(g, family, s, INNER_X, TOG_NOTIFY_Y, INNER_W, 20.0, "Thông báo cảnh báo Windows (khay hệ thống)", ctx.notify_enabled, ctx.hover == Some(HitId::ToggleNotify));
+    draw_toggle_row(g, family, pal, s, INNER_X, TOG_NOTIFY_Y, INNER_W, 20.0, "Thông báo cảnh báo Windows (khay hệ thống)", ctx.notify_enabled, ctx.hover == Some(HitId::ToggleNotify));
     ctx.hits.push(HitRect { x: INNER_X - 4.0, y: TOG_NOTIFY_Y, w: INNER_W + 8.0, h: 20.0, id: HitId::ToggleNotify });
 
-    draw_toggle_row(g, family, s, INNER_X, TOG_AUTO_Y, INNER_W, 20.0, "Khởi động cùng Windows", ctx.autostart_enabled, ctx.hover == Some(HitId::ToggleAutostart));
+    draw_toggle_row(g, family, pal, s, INNER_X, TOG_AUTO_Y, INNER_W, 20.0, "Khởi động cùng Windows", ctx.autostart_enabled, ctx.hover == Some(HitId::ToggleAutostart));
     ctx.hits.push(HitRect { x: INNER_X - 4.0, y: TOG_AUTO_Y, w: INNER_W + 8.0, h: 20.0, id: HitId::ToggleAutostart });
 
-    draw_toggle_row(g, family, s, INNER_X, TOG_LOCK_Y, INNER_W, 20.0, "Khóa vị trí kéo thả trên Desktop", ctx.locked, ctx.hover == Some(HitId::ToggleLocked));
+    draw_toggle_row(g, family, pal, s, INNER_X, TOG_LOCK_Y, INNER_W, 20.0, "Khóa vị trí kéo thả trên Desktop", ctx.locked, ctx.hover == Some(HitId::ToggleLocked));
     ctx.hits.push(HitRect { x: INNER_X - 4.0, y: TOG_LOCK_Y, w: INNER_W + 8.0, h: 20.0, id: HitId::ToggleLocked });
 
     // 5. Footer
@@ -1184,20 +1423,19 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         FOOTER_BTN_H * s,
         9.4 * s,
         false,
-        COL_TEXT_MUTED,
+        pal.text_muted,
         ALIGN_NEAR,
         ALIGN_CENTER,
         false,
     );
 
-    draw_button(g, family, s, reset_btn_x, FOOTER_Y, reset_btn_w, FOOTER_BTN_H, "Về góc phải", false, ctx.hover == Some(HitId::ResetPos), 10.0);
+    draw_button(g, family, pal, s, reset_btn_x, FOOTER_Y, reset_btn_w, FOOTER_BTN_H, "Về góc phải", false, ctx.hover == Some(HitId::ResetPos), 10.0);
     ctx.hits.push(HitRect { x: reset_btn_x, y: FOOTER_Y, w: reset_btn_w, h: FOOTER_BTN_H, id: HitId::ResetPos });
 
-    draw_button(g, family, s, close_btn_x, FOOTER_Y, close_btn_w, FOOTER_BTN_H, "Đóng", true, ctx.hover == Some(HitId::CloseFooter), 10.2);
+    draw_button(g, family, pal, s, close_btn_x, FOOTER_Y, close_btn_w, FOOTER_BTN_H, "Đóng", true, ctx.hover == Some(HitId::CloseFooter), 10.2);
     ctx.hits.push(HitRect { x: close_btn_x, y: FOOTER_Y, w: close_btn_w, h: FOOTER_BTN_H, id: HitId::CloseFooter });
 
-    // Subtle crisp border for Win10 compatibility
-    stroke_rr(g, 0.5, 0.5, w as f32 - 1.0, h as f32 - 1.0, 0.0, COL_BORDER_SUBTLE, 1.0);
+    stroke_rr(g, 0.5, 0.5, w as f32 - 1.0, h as f32 - 1.0, 0.0, pal.border_subtle, 1.0);
 
     if !family.is_null() {
         GdipDeleteFontFamily(family);
@@ -1205,7 +1443,6 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     GdipDeleteGraphics(g);
     GdipDisposeImage(bmp as *mut GpImage);
 
-    // Blit DIB to window HDC
     let screen_dc = GetDC(null_mut());
     let mem_dc = CreateCompatibleDC(screen_dc);
     let bmi = BITMAPINFO {
@@ -1273,6 +1510,46 @@ unsafe fn apply_slider_drag(hwnd: HWND, which: u8, logical_x: f32) {
     }
 }
 
+unsafe fn set_ui_theme_mode(hwnd: HWND, ui_dark: bool, sync_widget_theme: bool) {
+    let info = SETTINGS_CTX.with(|cell| {
+        let Ok(mut g) = cell.try_borrow_mut() else {
+            return None;
+        };
+        let c = g.as_mut()?;
+        let ui_changed = c.ui_dark != ui_dark;
+        c.ui_dark = ui_dark;
+        if ui_changed {
+            sync_edit_brush(c);
+        }
+        let widget_changed = if sync_widget_theme {
+            let next_theme = if ui_dark { "dark" } else { "light" };
+            let ch = c.theme != next_theme;
+            c.theme = next_theme.to_string();
+            ch
+        } else {
+            false
+        };
+        Some((
+            ui_changed,
+            widget_changed,
+            c.main_hwnd,
+            c.ctrl_bundle,
+            c.ctrl_url,
+            c.ctrl_secret,
+        ))
+    });
+    if let Some((ui_changed, widget_changed, mh, cb, cu, cs)) = info {
+        if ui_changed {
+            apply_dwm_frame(hwnd, ui_dark);
+            refresh_edit_controls(hwnd, cb, cu, cs);
+        }
+        if widget_changed {
+            PostMessageW(mh, WM_APP_SETTINGS_VISUAL, 0, 0);
+        }
+        InvalidateRect(hwnd, null(), 0);
+    }
+}
+
 unsafe extern "system" fn settings_wndproc(
     hwnd: HWND,
     msg: u32,
@@ -1294,17 +1571,17 @@ unsafe extern "system" fn settings_wndproc(
             EndPaint(hwnd, &ps);
             0
         }
-        WM_CTLCOLOREDIT => {
-            let hdc = wparam as HDC;
-            let brush = SETTINGS_CTX.with(|cell| {
-                cell.try_borrow()
-                    .ok()
-                    .and_then(|g| g.as_ref().map(|c| c.edit_brush))
-            });
-            if let Some(b) = brush {
-                SetBkColor(hdc, COL_INPUT_GDI);
-                SetTextColor(hdc, COL_INPUT_TEXT_GDI);
-                return b as LRESULT;
+        WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC => {
+            // Reads standalone thread-local brush so EDIT controls are ALWAYS dark/light
+            // from the very first frame — never white!
+            let brush = ACTIVE_EDIT_BRUSH.with(|b| b.get()) as HBRUSH;
+            if !brush.is_null() {
+                let hdc = wparam as HDC;
+                let bg = ACTIVE_EDIT_BG.with(|c| c.get());
+                let fg = ACTIVE_EDIT_FG.with(|c| c.get());
+                SetBkColor(hdc, bg);
+                SetTextColor(hdc, fg);
+                return brush as LRESULT;
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
@@ -1441,9 +1718,9 @@ unsafe extern "system" fn settings_wndproc(
                 let lx = mx / c.scale;
                 let ly = my / c.scale;
                 let id = c.hits.iter().rev().find(|r| r.contains(lx, ly)).map(|r| r.id.clone());
-                id.map(|i| (i, lx, c.scale))
+                id.map(|i| (i, lx))
             });
-            let Some((id, lx, _scale)) = hit else {
+            let Some((id, lx)) = hit else {
                 return 0;
             };
 
@@ -1463,6 +1740,12 @@ unsafe extern "system" fn settings_wndproc(
                         }
                     });
                     SetCapture(hwnd);
+                }
+                HitId::ThemeMoon => {
+                    set_ui_theme_mode(hwnd, true, true);
+                }
+                HitId::ThemeSun => {
+                    set_ui_theme_mode(hwnd, false, true);
                 }
                 HitId::CloseHeader | HitId::CloseFooter => {
                     DestroyWindow(hwnd);
@@ -1492,7 +1775,7 @@ unsafe extern "system" fn settings_wndproc(
                                 set_text(cu, &decoded.web_app_url);
                                 set_text(cs, &decoded.secret);
                                 set_text(cb, "");
-                                InvalidateRect(hwnd, null(), 0);
+                                refresh_edit_controls(hwnd, cb, cu, cs);
                                 PostMessageW(mh, WM_APP_SETTINGS_SYNC, 0, 0);
                             }
                         }
@@ -1575,22 +1858,23 @@ unsafe extern "system" fn settings_wndproc(
                     }
                 }
                 HitId::Theme(idx) => {
-                    let theme = match idx {
-                        1 => "light",
-                        2 => "clear",
-                        _ => "dark",
-                    };
-                    let mh = SETTINGS_CTX.with(|cell| {
-                        let Ok(mut g) = cell.try_borrow_mut() else {
-                            return None;
-                        };
-                        let c = g.as_mut()?;
-                        c.theme = theme.to_string();
-                        Some(c.main_hwnd)
-                    });
-                    if let Some(mh) = mh {
-                        PostMessageW(mh, WM_APP_SETTINGS_VISUAL, 0, 0);
-                        InvalidateRect(hwnd, null(), 0);
+                    match idx {
+                        0 => set_ui_theme_mode(hwnd, true, true),
+                        1 => set_ui_theme_mode(hwnd, false, true),
+                        _ => {
+                            let mh = SETTINGS_CTX.with(|cell| {
+                                let Ok(mut g) = cell.try_borrow_mut() else {
+                                    return None;
+                                };
+                                let c = g.as_mut()?;
+                                c.theme = "clear".to_string();
+                                Some(c.main_hwnd)
+                            });
+                            if let Some(mh) = mh {
+                                PostMessageW(mh, WM_APP_SETTINGS_VISUAL, 0, 0);
+                                InvalidateRect(hwnd, null(), 0);
+                            }
+                        }
                     }
                 }
                 HitId::SliderBlur => {
@@ -1735,6 +2019,7 @@ unsafe extern "system" fn settings_wndproc(
             0
         }
         WM_DESTROY => {
+            ACTIVE_EDIT_BRUSH.with(|b| b.set(0));
             let taken = SETTINGS_CTX.with(|cell| cell.try_borrow_mut().ok().and_then(|mut g| g.take()));
             if let Some(ctx) = taken {
                 if !ctx.edit_font.is_null() {
