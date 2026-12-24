@@ -99,19 +99,16 @@ jobs:
           conf_data['version'] = ver
           conf_path.write_text(json.dumps(conf_data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
-          src_icon = Path('assets/icon.png')
+          icons_dir = root / 'icons'
+          src_icon = icons_dir / 'icon.png'
           if src_icon.exists():
-              icons_dir = root / 'icons'
-              icons_dir.mkdir(parents=True, exist_ok=True)
-              im = Image.open(src_icon).convert('RGBA')
-              im_256 = im.resize((256, 256), Image.Resampling.LANCZOS)
-              im_256.save(icons_dir / 'icon.png', format='PNG')
-              im_256.save(
+              im = Image.open(src_icon).convert('RGBA').resize((256, 256), Image.Resampling.LANCZOS)
+              im.save(
                   icons_dir / 'icon.ico',
                   format='ICO',
                   sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
               )
-              print('Generated crisp multi-resolution Windows icon.ico and icon.png from assets/icon.png')
+              print('Generated multi-resolution Windows icon.ico from widget icons/icon.png')
           '@ | python -
 
       - name: Install Rust Stable Toolchain

@@ -2,6 +2,7 @@ mod desktop_pin;
 mod sync;
 
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use sync::{
@@ -16,8 +17,12 @@ use tauri::{
 };
 use tauri_plugin_notification::NotificationExt;
 
+const DEFAULT_WIDGET_W: u32 = 302; // ~8 cm at 96 DPI
+const DEFAULT_WIDGET_H: u32 = 265; // ~7 cm at 96 DPI
+
 struct AppState {
     config: Mutex<WidgetConfig>,
+    config_dirty: AtomicBool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,6 +40,7 @@ struct ConfigPatch {
     web_app_url: Option<String>,
     secret: Option<String>,
     theme: Option<String>,
+    blur_mode: Option<String>,
     opacity_pct: Option<u8>,
     sync_interval_min: Option<u32>,
     locked: Option<bool>,
@@ -96,8 +102,14 @@ fn update_widget_config(
                 _ => "dark".to_string(),
             };
         }
+        if let Some(blur_mode) = patch.blur_mode {
+            cfg.blur_mode = match blur_mode.as_str() {
+                "acrylic" | "deep" => blur_mode,
+                _ => "deep".to_string(),
+            };
+        }
         if let Some(opacity) = patch.opacity_pct {
-            cfg.opacity_pct = opacity.clamp(15, 92);
+            cfg.opacity_pct = opacity.clamp(10, 100);
         }
         if let Some(interval) = patch.sync_interval_min {
             cfg.sync_interval_min = interval.clamp(1, 120);
@@ -114,7 +126,12 @@ fn update_widget_config(
     };
 
     if let Some(win) = app.get_webview_window("main") {
-        desktop_pin::apply_glass_effect(&win, &updated.theme, updated.opacity_pct);
+        desktop_pin::apply_glass_effect(
+            &win,
+            &updated.theme,
+            updated.opacity_pct,
+            &updated.blur_mode,
+        );
     }
 
     Ok(updated)
@@ -179,13 +196,13 @@ fn reset_widget_position(app: AppHandle, state: State<'_, AppState>) -> Result<(
     let Some(win) = app.get_webview_window("main") else {
         return Ok(());
     };
-    position_top_right(&win, 364, 588);
+    position_top_right(&win, DEFAULT_WIDGET_W, DEFAULT_WIDGET_H);
     if let Ok(pos) = win.outer_position() {
         if let Ok(mut cfg) = state.config.lock() {
             cfg.window_x = Some(pos.x);
             cfg.window_y = Some(pos.y);
-            cfg.window_w = Some(364);
-            cfg.window_h = Some(588);
+            cfg.window_w = Some(DEFAULT_WIDGET_W);
+            cfg.window_h = Some(DEFAULT_WIDGET_H);
             let _ = save_config(&cfg);
         }
     }
@@ -209,13 +226,32 @@ fn position_top_right(win: &tauri::WebviewWindow, width: u32, height: u32) {
     }
 }
 
+fn is_position_on_any_monitor(win: &tauri::WebviewWindow, x: i32, y: i32) -> bool {
+    let Ok(monitors) = win.available_monitors() else {
+        return true;
+    };
+    if monitors.is_empty() {
+        return true;
+    }
+    monitors.iter().any(|m| {
+        let pos = m.position();
+        let size = m.size();
+        let left = pos.x - 40;
+        let top = pos.y - 40;
+        let right = pos.x + size.width as i32 - 80;
+        let bottom = pos.y + size.height as i32 - 80;
+        x >= left && x <= right && y >= top && y <= bottom
+    })
+}
+
 fn restore_or_default_geometry(win: &tauri::WebviewWindow, cfg: &WidgetConfig) {
-    let w = cfg.window_w.unwrap_or(364).clamp(324, 520);
-    let h = cfg.window_h.unwrap_or(588).clamp(460, 920);
+    let w = cfg.window_w.unwrap_or(DEFAULT_WIDGET_W).clamp(276, 520);
+    let h = cfg.window_h.unwrap_or(DEFAULT_WIDGET_H).clamp(242, 720);
     let _ = win.set_size(LogicalSize::new(w as f64, h as f64));
 
     if let (Some(x), Some(y)) = (cfg.window_x, cfg.window_y) {
-        if x > -2000 && x < 10000 && y > -1000 && y < 6000 {
+        if x > -16000 && x < 16000 && y > -16000 && y < 16000 && is_position_on_any_monitor(win, x, y)
+        {
             let _ = win.set_position(PhysicalPosition::new(x, y));
             return;
         }
@@ -275,12 +311,14 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
                 desktop_pin::set_user_hidden(false);
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.show();
-                    position_top_right(&win, 364, 588);
+                    position_top_right(&win, DEFAULT_WIDGET_W, DEFAULT_WIDGET_H);
                     desktop_pin::pin_to_desktop(&win);
                     if let Ok(pos) = win.outer_position() {
                         if let Ok(mut cfg) = app.state::<AppState>().config.lock() {
                             cfg.window_x = Some(pos.x);
                             cfg.window_y = Some(pos.y);
+                            cfg.window_w = Some(DEFAULT_WIDGET_W);
+                            cfg.window_h = Some(DEFAULT_WIDGET_H);
                             let _ = save_config(&cfg);
                         }
                     }
@@ -325,12 +363,17 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let Some(_instance_guard) = desktop_pin::try_acquire_single_instance() else {
+        return;
+    };
+
     let initial_config = load_config();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(AppState {
             config: Mutex::new(initial_config.clone()),
+            config_dirty: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
             get_bootstrap_state,
@@ -350,23 +393,23 @@ pub fn run() {
                     &win,
                     &initial_config.theme,
                     initial_config.opacity_pct,
+                    &initial_config.blur_mode,
                 );
                 let _ = win.show();
                 desktop_pin::pin_to_desktop(&win);
 
-                // Persist moved/resized position for portable startup restoration
+                // Track moved/resized geometry in memory; flush to disk on background tick (avoids UI drag lag)
                 let app_handle_for_events = app.handle().clone();
                 win.on_window_event(move |event| match event {
                     WindowEvent::Moved(pos) => {
-                        if pos.x > -2000 && pos.y > -1000 {
-                            if let Ok(mut cfg) = app_handle_for_events
-                                .state::<AppState>()
-                                .config
-                                .lock()
-                            {
-                                cfg.window_x = Some(pos.x);
-                                cfg.window_y = Some(pos.y);
-                                let _ = save_config(&cfg);
+                        if pos.x > -16000 && pos.y > -16000 && pos.x < 16000 && pos.y < 16000 {
+                            let state = app_handle_for_events.state::<AppState>();
+                            if let Ok(mut cfg) = state.config.lock() {
+                                if cfg.window_x != Some(pos.x) || cfg.window_y != Some(pos.y) {
+                                    cfg.window_x = Some(pos.x);
+                                    cfg.window_y = Some(pos.y);
+                                    state.config_dirty.store(true, Ordering::SeqCst);
+                                }
                             }
                         }
                     }
@@ -377,28 +420,40 @@ pub fn run() {
                             .unwrap_or(1.0);
                         let logical_w = (size.width as f64 / scale).round() as u32;
                         let logical_h = (size.height as f64 / scale).round() as u32;
-                        if logical_w >= 300 && logical_h >= 420 {
-                            if let Ok(mut cfg) = app_handle_for_events
-                                .state::<AppState>()
-                                .config
-                                .lock()
-                            {
-                                cfg.window_w = Some(logical_w);
-                                cfg.window_h = Some(logical_h);
-                                let _ = save_config(&cfg);
+                        if logical_w >= 260 && logical_h >= 220 {
+                            let state = app_handle_for_events.state::<AppState>();
+                            if let Ok(mut cfg) = state.config.lock() {
+                                if cfg.window_w != Some(logical_w)
+                                    || cfg.window_h != Some(logical_h)
+                                {
+                                    cfg.window_w = Some(logical_w);
+                                    cfg.window_h = Some(logical_h);
+                                    state.config_dirty.store(true, Ordering::SeqCst);
+                                }
                             }
                         }
                     }
                     _ => {}
                 });
 
-                // Lightweight desktop-pin watchdog so Win+D / Win+M never hides the gadget
+                // Lightweight watchdog: flushes debounced geometry changes and keeps widget visible on main UI thread
                 let watchdog_handle = app.handle().clone();
                 std::thread::spawn(move || loop {
                     std::thread::sleep(Duration::from_millis(1800));
-                    if let Some(w) = watchdog_handle.get_webview_window("main") {
-                        desktop_pin::keep_alive_on_desktop(&w);
+
+                    let state = watchdog_handle.state::<AppState>();
+                    if state.config_dirty.swap(false, Ordering::SeqCst) {
+                        if let Ok(cfg) = state.config.lock() {
+                            let _ = save_config(&cfg);
+                        }
                     }
+
+                    let ui_handle = watchdog_handle.clone();
+                    let _ = watchdog_handle.run_on_main_thread(move || {
+                        if let Some(w) = ui_handle.get_webview_window("main") {
+                            desktop_pin::keep_alive_on_desktop(&w);
+                        }
+                    });
                 });
             }
 

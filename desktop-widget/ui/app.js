@@ -34,13 +34,33 @@
     return Number.isNaN(dt.getTime()) ? null : dt;
   }
 
+  function normalizeDateValue(val) {
+    if (val === null || val === undefined) return '';
+    const s = String(val).trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s) || /^\d{4}-\d{2}$/.test(s) || /^\d{4}$/.test(s)) {
+      return s;
+    }
+    if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+      const dt = new Date(s);
+      if (!Number.isNaN(dt.getTime())) return toLocalIsoDate(dt);
+      return s.slice(0, 10);
+    }
+    const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+    if (dmy) {
+      return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    }
+    return s;
+  }
+
   function displayDate(iso) {
-    if (!iso) return '—';
-    const parts = String(iso).trim().split('-');
+    const clean = normalizeDateValue(iso);
+    if (!clean) return '—';
+    const parts = clean.split('-');
     if (parts.length === 3) {
       return `${parts[2].padStart(2, '0')}/${parts[1].padStart(2, '0')}/${parts[0]}`;
     }
-    return String(iso);
+    return clean;
   }
 
   function periodProjection(iso) {
@@ -233,7 +253,7 @@
       const typeId = d.type_id !== undefined && d.type_id !== '' ? Number(d.type_id) : null;
       docMap.set(id, {
         id,
-        issued: String(d.issued || '').trim(),
+        issued: normalizeDateValue(d.issued),
         number: String(d.number || '').trim(),
         symbol: String(d.symbol || '').trim(),
         agency: String(d.agency || '').trim(),
@@ -241,7 +261,7 @@
         notes: String(d.notes || '').trim(),
         security_level: String(d.security_level || 'Thường').trim(),
         effect_status: String(d.effect_status || 'Cần rà soát').trim(),
-        expiry_date: String(d.expiry_date || '').trim(),
+        expiry_date: normalizeDateValue(d.expiry_date),
         type_name: typeId && typeMap.has(typeId) ? typeMap.get(typeId) : '',
         fields: docFieldsMap.get(id) || [],
       });
@@ -252,7 +272,7 @@
         id: String(s.id || '').trim(),
         document_id: String(s.document_id || '').trim(),
         kind: String(s.kind || 'Định kỳ 1').trim(),
-        start_date: s.start_date ? String(s.start_date).trim() : null,
+        start_date: normalizeDateValue(s.start_date) || null,
         day_of_month: s.day_of_month !== undefined && s.day_of_month !== '' ? Number(s.day_of_month) : null,
         repeat_rule: String(s.repeat_rule || 'Không lặp').trim(),
         precision: ['day', 'month', 'year'].includes(String(s.precision))
@@ -267,8 +287,8 @@
       .map((r) => ({
         id: String(r.id || '').trim(),
         schedule_id: String(r.schedule_id || '').trim(),
-        due_date: String(r.due_date || '').trim(),
-        completed_date: r.completed_date ? String(r.completed_date).trim() : null,
+        due_date: normalizeDateValue(r.due_date),
+        completed_date: normalizeDateValue(r.completed_date) || null,
         notes: String(r.notes || '').trim(),
         result_symbol: String(r.result_symbol || '').trim(),
         result_notes: String(r.result_notes || '').trim(),
@@ -359,6 +379,7 @@
       webAppUrl: '',
       secret: '',
       theme: 'dark',
+      blurMode: 'deep',
       opacityPct: 52,
       syncIntervalMin: 10,
       locked: false,
@@ -406,9 +427,10 @@
     monthLabel: document.getElementById('monthLabel'),
     calendarGrid: document.getElementById('calendarGrid'),
 
+    listDrawer: document.getElementById('listDrawer'),
+    btnCloseList: document.getElementById('btnCloseList'),
     listTitle: document.getElementById('listTitle'),
     listCount: document.getElementById('listCount'),
-    btnBackToDay: document.getElementById('btnBackToDay'),
     statusBanner: document.getElementById('statusBanner'),
     reportList: document.getElementById('reportList'),
 
@@ -428,6 +450,7 @@
     btnSaveSync: document.getElementById('btnSaveSync'),
     settingsFeedback: document.getElementById('settingsFeedback'),
     themeButtons: Array.from(document.querySelectorAll('[data-theme-choice]')),
+    blurModeButtons: Array.from(document.querySelectorAll('[data-blur-mode]')),
     inputOpacity: document.getElementById('inputOpacity'),
     opacityValueLabel: document.getElementById('opacityValueLabel'),
     selectSyncInterval: document.getElementById('selectSyncInterval'),
@@ -444,7 +467,8 @@
   // ---------------------------------------------------------------------------
   function applyVisualTheme() {
     const theme = state.config.theme || 'dark';
-    const pct = Math.max(15, Math.min(88, Number(state.config.opacityPct) || 52));
+    const blurMode = state.config.blurMode === 'acrylic' ? 'acrylic' : 'deep';
+    const pct = Math.max(10, Math.min(100, Number(state.config.opacityPct) || 52));
     document.body.setAttribute('data-theme', theme);
     document.documentElement.style.setProperty('--glass-alpha', (pct / 100).toFixed(2));
 
@@ -453,6 +477,9 @@
 
     el.themeButtons.forEach((btn) => {
       btn.classList.toggle('is-active', btn.getAttribute('data-theme-choice') === theme);
+    });
+    el.blurModeButtons.forEach((btn) => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-blur-mode') === blurMode);
     });
 
     const locked = Boolean(state.config.locked);
@@ -479,19 +506,15 @@
 
   function updateHeaderSubtitle() {
     if (state.syncing) {
-      el.syncSubtitle.textContent = 'Đang đồng bộ Google Sheets...';
+      el.syncSubtitle.textContent = 'Đang đồng bộ...';
       return;
     }
     if (!state.config.webAppUrl) {
-      el.syncSubtitle.textContent = 'Chưa kết nối Google Sheets';
+      el.syncSubtitle.textContent = 'Chưa kết nối';
       return;
     }
     const stamp = formatSyncTimestamp(state.config.lastSyncedAt);
-    if (stamp) {
-      el.syncSubtitle.textContent = `Cập nhật ${stamp}`;
-    } else {
-      el.syncSubtitle.textContent = 'Sẵn sàng đồng bộ';
-    }
+    el.syncSubtitle.textContent = stamp || 'Sẵn sàng';
   }
 
   function setStatusBanner(message, isError) {
@@ -663,6 +686,7 @@
           state.currentMonth = parseInt(parts[1], 10);
         }
         renderAll();
+        openListDrawer();
       });
 
       frag.appendChild(btn);
@@ -676,21 +700,17 @@
     if (state.listMode === 'overdue') {
       items = getOverdueReports();
       el.listTitle.textContent = 'Báo cáo quá hạn';
-      el.btnBackToDay.classList.remove('hidden');
     } else if (state.listMode === 'urgent') {
       items = getUrgentReports();
       el.listTitle.textContent = 'Sắp đến hạn (≤ 7 ngày)';
-      el.btnBackToDay.classList.remove('hidden');
     } else if (state.listMode === 'month') {
       items = getCurrentMonthPendingReports();
-      el.listTitle.textContent = `Chờ nộp tháng ${String(state.currentMonth).padStart(2, '0')}/${state.currentYear}`;
-      el.btnBackToDay.classList.remove('hidden');
+      el.listTitle.textContent = `Chờ nộp T${String(state.currentMonth).padStart(2, '0')}/${state.currentYear}`;
     } else {
       items = state.reports.filter(
         (r) => r.precision === 'day' && r.due_date === state.selectedDateIso
       );
       el.listTitle.textContent = `Ngày ${displayDate(state.selectedDateIso)}`;
-      el.btnBackToDay.classList.add('hidden');
     }
 
     el.listCount.textContent = `${items.length} báo cáo`;
@@ -793,6 +813,18 @@
     }
 
     el.reportList.replaceChildren(frag);
+  }
+
+  function openListDrawer() {
+    closeDetailDrawer();
+    closeSettingsDrawer();
+    el.listDrawer.classList.remove('hidden');
+    el.listDrawer.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeListDrawer() {
+    el.listDrawer.classList.add('hidden');
+    el.listDrawer.setAttribute('aria-hidden', 'true');
   }
 
   function renderAll() {
@@ -1056,25 +1088,24 @@
     el.btnSettings.addEventListener('click', openSettingsDrawer);
     el.btnCloseSettings.addEventListener('click', closeSettingsDrawer);
     el.btnCloseDetail.addEventListener('click', closeDetailDrawer);
+    el.btnCloseList.addEventListener('click', closeListDrawer);
 
     el.btnFilterOverdue.addEventListener('click', () => {
-      state.listMode = state.listMode === 'overdue' ? 'day' : 'overdue';
+      state.listMode = 'overdue';
       renderAll();
+      openListDrawer();
     });
 
     el.btnFilterUrgent.addEventListener('click', () => {
-      state.listMode = state.listMode === 'urgent' ? 'day' : 'urgent';
+      state.listMode = 'urgent';
       renderAll();
+      openListDrawer();
     });
 
     el.btnFilterMonth.addEventListener('click', () => {
-      state.listMode = state.listMode === 'month' ? 'day' : 'month';
+      state.listMode = 'month';
       renderAll();
-    });
-
-    el.btnBackToDay.addEventListener('click', () => {
-      state.listMode = 'day';
-      renderAll();
+      openListDrawer();
     });
 
     el.btnPrevMonth.addEventListener('click', () => {
@@ -1142,6 +1173,13 @@
       });
     });
 
+    el.blurModeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const blurMode = btn.getAttribute('data-blur-mode') === 'acrylic' ? 'acrylic' : 'deep';
+        saveConfigPatch({ blurMode });
+      });
+    });
+
     let opacityDebounce = null;
     el.inputOpacity.addEventListener('input', () => {
       const val = parseInt(el.inputOpacity.value, 10) || 52;
@@ -1196,6 +1234,7 @@
       if (evt.key === 'Escape') {
         if (!el.detailDrawer.classList.contains('hidden')) closeDetailDrawer();
         else if (!el.settingsDrawer.classList.contains('hidden')) closeSettingsDrawer();
+        else if (!el.listDrawer.classList.contains('hidden')) closeListDrawer();
       }
     });
 
@@ -1244,6 +1283,9 @@
       renderAll();
       restartAutoSyncTimer();
 
+      if (state.reports.length > 0) {
+        maybeSendWindowsAlert();
+      }
       if (state.config.webAppUrl && state.config.secret) {
         performSync(undefined, undefined, false);
       }

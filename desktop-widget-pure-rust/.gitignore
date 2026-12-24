@@ -1,0 +1,5 @@
+/target/
+/QLVB_PureWidget_Data/
+*.exe
+*.pdb
+Cargo.lock

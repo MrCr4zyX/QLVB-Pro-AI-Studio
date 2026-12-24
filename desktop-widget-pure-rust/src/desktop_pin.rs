@@ -1,0 +1,373 @@
+use std::ffi::c_void;
+use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, BOOL, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM,
+};
+use windows_sys::Win32::Graphics::Dwm::{
+    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMSBT_NONE,
+    DWMSBT_TRANSIENTWINDOW, DWMWCP_ROUND,
+};
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows_sys::Win32::System::Registry::{
+    RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ,
+};
+use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::UI::Controls::MARGINS;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, FindWindowExW, FindWindowW, GetWindowLongPtrW, IsIconic, IsWindowVisible,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, GWLP_HWNDPARENT, GWL_EXSTYLE, HWND_BOTTOM,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWNOACTIVATE,
+    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+};
+
+const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const RUN_VALUE_NAME: &str = "QLVB_PRO_PureDesktopWidget";
+const INSTANCE_MUTEX_NAME: &str = "Local\\QLVB_PRO_PureDesktopWidget_SingleInstance";
+
+static USER_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+fn to_wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+pub struct SingleInstanceGuard(HANDLE);
+
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+pub fn try_acquire_single_instance() -> Option<SingleInstanceGuard> {
+    unsafe {
+        let name = to_wide(INSTANCE_MUTEX_NAME);
+        let handle = CreateMutexW(null(), 1, name.as_ptr());
+        if handle.is_null() {
+            return Some(SingleInstanceGuard(null_mut()));
+        }
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            CloseHandle(handle);
+            return None;
+        }
+        Some(SingleInstanceGuard(handle))
+    }
+}
+
+unsafe extern "system" fn enum_find_defview_host(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let defview_class = to_wide("SHELLDLL_DefView");
+    let defview = FindWindowExW(hwnd, null_mut(), defview_class.as_ptr(), null());
+    if !defview.is_null() {
+        let out = lparam as *mut HWND;
+        if !out.is_null() {
+            *out = hwnd;
+        }
+        return 0;
+    }
+    1
+}
+
+unsafe fn find_desktop_shell_owner() -> HWND {
+    let progman_class = to_wide("Progman");
+    let progman = FindWindowW(progman_class.as_ptr(), null());
+    let defview_class = to_wide("SHELLDLL_DefView");
+
+    if !progman.is_null() {
+        let direct = FindWindowExW(progman, null_mut(), defview_class.as_ptr(), null());
+        if !direct.is_null() {
+            return progman;
+        }
+    }
+
+    let mut host: HWND = null_mut();
+    EnumWindows(
+        Some(enum_find_defview_host),
+        (&mut host as *mut HWND) as LPARAM,
+    );
+    if !host.is_null() {
+        host
+    } else {
+        progman
+    }
+}
+
+pub fn pin_to_desktop(hwnd: HWND) {
+    if hwnd.is_null() {
+        return;
+    }
+    USER_HIDDEN.store(false, Ordering::SeqCst);
+
+    unsafe {
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let next_ex = (ex_style | (WS_EX_TOOLWINDOW as isize)) & !(WS_EX_APPWINDOW as isize);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_ex);
+
+        let owner = find_desktop_shell_owner();
+        if !owner.is_null() {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner as isize);
+        }
+
+        let corner_pref: u32 = DWMWCP_ROUND as u32;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&corner_pref as *const u32) as *const c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+
+        SetWindowPos(
+            hwnd,
+            HWND_BOTTOM,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
+pub fn keep_alive_on_desktop(hwnd: HWND) {
+    if hwnd.is_null() || USER_HIDDEN.load(Ordering::SeqCst) {
+        return;
+    }
+    unsafe {
+        if IsIconic(hwnd) != 0 || IsWindowVisible(hwnd) == 0 {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            SetWindowPos(
+                hwnd,
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+pub fn set_user_hidden(hidden: bool) {
+    USER_HIDDEN.store(hidden, Ordering::SeqCst);
+}
+
+pub fn is_user_hidden() -> bool {
+    USER_HIDDEN.load(Ordering::SeqCst)
+}
+
+#[repr(C)]
+struct AccentPolicy {
+    accent_state: u32,
+    accent_flags: u32,
+    gradient_color: u32,
+    animation_id: u32,
+}
+
+#[repr(C)]
+struct WindowCompositionAttribData {
+    attrib: u32,
+    pv_data: *mut c_void,
+    cb_data: usize,
+}
+
+const WCA_ACCENT_POLICY: u32 = 19;
+const ACCENT_DISABLED: u32 = 0;
+const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
+
+unsafe fn set_accent_policy(hwnd: HWND, state: u32, gradient_abgr: u32) -> bool {
+    let user32_name = to_wide("user32.dll");
+    let hmod = GetModuleHandleW(user32_name.as_ptr());
+    if hmod.is_null() {
+        return false;
+    }
+    let Some(proc_addr) = GetProcAddress(hmod, b"SetWindowCompositionAttribute\0".as_ptr()) else {
+        return false;
+    };
+    let func: unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> BOOL =
+        std::mem::transmute(proc_addr);
+
+    let mut policy = AccentPolicy {
+        accent_state: state,
+        accent_flags: if state == ACCENT_DISABLED { 0 } else { 2 },
+        gradient_color: gradient_abgr,
+        animation_id: 0,
+    };
+    let mut data = WindowCompositionAttribData {
+        attrib: WCA_ACCENT_POLICY,
+        pv_data: (&mut policy as *mut AccentPolicy) as *mut c_void,
+        cb_data: std::mem::size_of::<AccentPolicy>(),
+    };
+    func(hwnd, &mut data) != 0
+}
+
+/// Configure window composition cleanly between custom Gaussian wallpaper blur (WS_EX_LAYERED)
+/// and live Windows DWM Blur/Acrylic (non-layered with DwmExtendFrameIntoClientArea).
+pub fn apply_window_backdrop(hwnd: HWND, blur_mode: &str, theme: &str) {
+    if hwnd.is_null() {
+        return;
+    }
+    unsafe {
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        match blur_mode {
+            "dwm_blur" => {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & !(WS_EX_LAYERED as isize));
+                let margins = MARGINS {
+                    cxLeftWidth: -1,
+                    cxRightWidth: -1,
+                    cyTopHeight: -1,
+                    cyBottomHeight: -1,
+                };
+                let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+                let none_bg: i32 = DWMSBT_NONE;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_SYSTEMBACKDROP_TYPE as u32,
+                    (&none_bg as *const i32) as *const c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+                let _ = set_accent_policy(hwnd, ACCENT_ENABLE_BLURBEHIND, 0);
+            }
+            "acrylic" => {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & !(WS_EX_LAYERED as isize));
+                let margins = MARGINS {
+                    cxLeftWidth: -1,
+                    cxRightWidth: -1,
+                    cyTopHeight: -1,
+                    cyBottomHeight: -1,
+                };
+                let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+                let _ = set_accent_policy(hwnd, ACCENT_DISABLED, 0);
+
+                let dark: i32 = if theme == "light" { 0 } else { 1 };
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                    (&dark as *const i32) as *const c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+                let acrylic: i32 = DWMSBT_TRANSIENTWINDOW;
+                let hr = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_SYSTEMBACKDROP_TYPE as u32,
+                    (&acrylic as *const i32) as *const c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+                if hr != 0 {
+                    let _ = set_accent_policy(hwnd, ACCENT_ENABLE_BLURBEHIND, 0);
+                }
+            }
+            _ => {
+                // "wallpaper": custom TRUE Gaussian blur rendered straight into WS_EX_LAYERED canvas
+                let _ = set_accent_policy(hwnd, ACCENT_DISABLED, 0);
+                let none_bg: i32 = DWMSBT_NONE;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_SYSTEMBACKDROP_TYPE as u32,
+                    (&none_bg as *const i32) as *const c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+                let margins = MARGINS {
+                    cxLeftWidth: 0,
+                    cxRightWidth: 0,
+                    cyTopHeight: 0,
+                    cyBottomHeight: 0,
+                };
+                let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style | (WS_EX_LAYERED as isize));
+            }
+        }
+        SetWindowPos(
+            hwnd,
+            null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+pub fn is_autostart_enabled() -> bool {
+    unsafe {
+        let subkey = to_wide(RUN_SUBKEY);
+        let value_name = to_wide(RUN_VALUE_NAME);
+        let mut hkey: HKEY = null_mut();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            KEY_READ,
+            &mut hkey,
+        ) != 0
+        {
+            return false;
+        }
+        let exists = RegQueryValueExW(
+            hkey,
+            value_name.as_ptr(),
+            null(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+        ) == 0;
+        RegCloseKey(hkey);
+        exists
+    }
+}
+
+pub fn set_autostart_enabled(enable: bool) -> Result<(), String> {
+    let exe_path = std::env::current_exe()
+        .map_err(|e| format!("Không xác định được đường dẫn file chạy: {}", e))?;
+    let quoted = format!("\"{}\"", exe_path.display());
+
+    unsafe {
+        let subkey = to_wide(RUN_SUBKEY);
+        let value_name = to_wide(RUN_VALUE_NAME);
+        let mut hkey: HKEY = null_mut();
+        let open_status = RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            KEY_SET_VALUE,
+            &mut hkey,
+        );
+        if open_status != 0 {
+            return Err(format!("Không mở được Registry (mã lỗi {})", open_status));
+        }
+
+        let result = if enable {
+            let wide_val = to_wide(&quoted);
+            let byte_len = (wide_val.len() * std::mem::size_of::<u16>()) as u32;
+            let status = RegSetValueExW(
+                hkey,
+                value_name.as_ptr(),
+                0,
+                REG_SZ,
+                wide_val.as_ptr() as *const u8,
+                byte_len,
+            );
+            if status == 0 {
+                Ok(())
+            } else {
+                Err(format!("Không ghi được khóa khởi động (mã {})", status))
+            }
+        } else {
+            let status = RegDeleteValueW(hkey, value_name.as_ptr());
+            if status == 0 || status == 2 {
+                Ok(())
+            } else {
+                Err(format!("Không xóa được khóa khởi động (mã {})", status))
+            }
+        };
+
+        RegCloseKey(hkey);
+        result
+    }
+}

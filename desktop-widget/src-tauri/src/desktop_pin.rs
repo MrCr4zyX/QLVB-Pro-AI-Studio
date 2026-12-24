@@ -6,20 +6,25 @@ mod win_impl {
     use std::ptr::{null, null_mut};
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use tauri::WebviewWindow;
-    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, BOOL, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, LRESULT,
+        WPARAM,
+    };
     use windows_sys::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+        DwmSetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWCP_ROUND,
     };
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
         HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ,
     };
+    use windows_sys::Win32::System::Threading::CreateMutexW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallWindowProcW, EnumWindows, FindWindowExW, FindWindowW, GetWindowLongPtrW, IsIconic,
-        IsWindowVisible, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-        GWLP_HWNDPARENT, GWLP_WNDPROC, GWL_EXSTYLE, HWND_BOTTOM, SC_MINIMIZE, SMTO_NORMAL,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WINDOWPOS,
-        WM_SHOWWINDOW, WM_SYSCOMMAND, WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+        IsWindowVisible, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWLP_HWNDPARENT,
+        GWLP_WNDPROC, GWL_EXSTYLE, HWND_BOTTOM, SC_MINIMIZE, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WINDOWPOS, WM_SHOWWINDOW, WM_SYSCOMMAND,
+        WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
     };
 
     const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -46,27 +51,48 @@ mod win_impl {
         1
     }
 
+    const INSTANCE_MUTEX_NAME: &str = "Local\\QLVB_PRO_DesktopWidget_SingleInstance";
+
+    pub struct SingleInstanceGuard(HANDLE);
+
+    impl Drop for SingleInstanceGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    CloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    pub fn try_acquire_single_instance() -> Option<SingleInstanceGuard> {
+        unsafe {
+            let name = to_wide(INSTANCE_MUTEX_NAME);
+            let handle = CreateMutexW(null(), 1, name.as_ptr());
+            if handle.is_null() {
+                return Some(SingleInstanceGuard(null_mut()));
+            }
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                CloseHandle(handle);
+                return None;
+            }
+            Some(SingleInstanceGuard(handle))
+        }
+    }
+
     unsafe fn find_desktop_shell_owner() -> HWND {
         let progman_class = to_wide("Progman");
         let progman = FindWindowW(progman_class.as_ptr(), null());
+        let defview_class = to_wide("SHELLDLL_DefView");
+
         if !progman.is_null() {
-            let mut result: usize = 0;
-            let _ = SendMessageTimeoutW(
-                progman,
-                0x052C,
-                0,
-                0,
-                SMTO_NORMAL,
-                500,
-                &mut result,
-            );
-            let defview_class = to_wide("SHELLDLL_DefView");
             let direct = FindWindowExW(progman, null_mut(), defview_class.as_ptr(), null());
             if !direct.is_null() {
                 return progman;
             }
         }
 
+        // On Windows 10 / older Windows 11, SHELLDLL_DefView often lives under a WorkerW host.
         let mut host: HWND = null_mut();
         EnumWindows(
             Some(enum_find_defview_host),
@@ -151,7 +177,7 @@ mod win_impl {
                 let prev = SetWindowLongPtrW(
                     hwnd,
                     GWLP_WNDPROC,
-                    desktop_widget_wndproc as *const () as usize as isize,
+                    desktop_widget_wndproc as usize as isize,
                 );
                 if prev != 0 {
                     ORIG_WNDPROC.store(prev, Ordering::SeqCst);
@@ -183,19 +209,21 @@ mod win_impl {
             return;
         }
 
+        // Must be called on the UI thread (see lib.rs run_on_main_thread).
+        // Only intervene if the OS actually hid/minimized the widget so dropdowns and Acrylic don't flicker.
         unsafe {
             if IsIconic(hwnd) != 0 || IsWindowVisible(hwnd) == 0 {
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                SetWindowPos(
+                    hwnd,
+                    HWND_BOTTOM,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
             }
-            SetWindowPos(
-                hwnd,
-                HWND_BOTTOM,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            );
         }
     }
 
@@ -203,20 +231,80 @@ mod win_impl {
         USER_HIDDEN.store(hidden, Ordering::SeqCst);
     }
 
-    pub fn apply_glass_effect(window: &WebviewWindow, theme: &str, opacity_pct: u8) {
+    pub fn apply_glass_effect(
+        window: &WebviewWindow,
+        theme: &str,
+        opacity_pct: u8,
+        blur_mode: &str,
+    ) {
         let _ = window_vibrancy::clear_acrylic(window);
         let _ = window_vibrancy::clear_blur(window);
 
-        let clamped = opacity_pct.clamp(15, 92);
-        let alpha = ((clamped as f32 / 100.0) * 255.0).round() as u8;
-        let tint = match theme {
-            "light" => (242, 247, 255, alpha),
-            "clear" => (15, 23, 42, (alpha / 2).max(20)),
-            _ => (12, 19, 34, alpha),
+        let hwnd_opt = window
+            .hwnd()
+            .ok()
+            .map(|h| h.0 as HWND)
+            .filter(|h| !h.is_null());
+
+        // Reset Win11 system backdrop before applying a new mode so APIs never conflict
+        if let Some(hwnd) = hwnd_opt {
+            unsafe {
+                let none_backdrop: i32 = DWMSBT_NONE;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_SYSTEMBACKDROP_TYPE as u32,
+                    (&none_backdrop as *const i32) as *const c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+            }
+        }
+
+        // Map slider (10..=100) to subtle frost tint alpha so the blurred wallpaper stays strong
+        // instead of getting buried under a nearly solid opaque rectangle.
+        let t = (opacity_pct.clamp(10, 100) as f32 - 10.0) / 90.0;
+        let lerp_alpha = |min_a: f32, max_a: f32| -> u8 {
+            (min_a + t * (max_a - min_a)).round().clamp(0.0, 255.0) as u8
         };
 
-        if window_vibrancy::apply_acrylic(window, Some(tint)).is_err() {
-            let _ = window_vibrancy::apply_blur(window, Some(tint));
+        let tint = match theme {
+            "light" => (238, 245, 255, lerp_alpha(30.0, 128.0)),
+            "clear" => (12, 20, 36, lerp_alpha(12.0, 56.0)),
+            _ => (10, 16, 30, lerp_alpha(26.0, 122.0)),
+        };
+
+        if blur_mode == "acrylic" {
+            let mut dwm_applied = false;
+            if let Some(hwnd) = hwnd_opt {
+                unsafe {
+                    let dark_mode: i32 = if theme == "light" { 0 } else { 1 };
+                    let _ = DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                        (&dark_mode as *const i32) as *const c_void,
+                        std::mem::size_of::<i32>() as u32,
+                    );
+                    let acrylic_backdrop: i32 = DWMSBT_TRANSIENTWINDOW;
+                    let hr = DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_SYSTEMBACKDROP_TYPE as u32,
+                        (&acrylic_backdrop as *const i32) as *const c_void,
+                        std::mem::size_of::<i32>() as u32,
+                    );
+                    dwm_applied = hr == 0;
+                }
+            }
+            if !dwm_applied {
+                if window_vibrancy::apply_acrylic(window, Some(tint)).is_err() {
+                    let _ = window_vibrancy::apply_blur(window, Some(tint));
+                }
+            }
+            return;
+        }
+
+        // Default "deep": raw Gaussian behind-window blur (ACCENT_ENABLE_BLURBEHIND) —
+        // strongest frosted blur effect available on Windows 10/11 for a stationary desktop gadget.
+        if window_vibrancy::apply_blur(window, Some(tint)).is_err() {
+            let _ = window_vibrancy::apply_acrylic(window, Some(tint));
         }
     }
 
@@ -324,11 +412,16 @@ pub fn set_user_hidden(hidden: bool) {
     let _ = hidden;
 }
 
-pub fn apply_glass_effect(window: &WebviewWindow, theme: &str, opacity_pct: u8) {
+pub fn apply_glass_effect(
+    window: &WebviewWindow,
+    theme: &str,
+    opacity_pct: u8,
+    blur_mode: &str,
+) {
     #[cfg(target_os = "windows")]
-    win_impl::apply_glass_effect(window, theme, opacity_pct);
+    win_impl::apply_glass_effect(window, theme, opacity_pct, blur_mode);
     #[cfg(not(target_os = "windows"))]
-    let _ = (window, theme, opacity_pct);
+    let _ = (window, theme, opacity_pct, blur_mode);
 }
 
 pub fn is_autostart_enabled() -> bool {
@@ -339,6 +432,23 @@ pub fn is_autostart_enabled() -> bool {
     #[cfg(not(target_os = "windows"))]
     {
         false
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub use win_impl::SingleInstanceGuard;
+
+#[cfg(not(target_os = "windows"))]
+pub struct SingleInstanceGuard;
+
+pub fn try_acquire_single_instance() -> Option<SingleInstanceGuard> {
+    #[cfg(target_os = "windows")]
+    {
+        win_impl::try_acquire_single_instance()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Some(SingleInstanceGuard)
     }
 }
 

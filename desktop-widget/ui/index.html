@@ -8,25 +8,24 @@
 </head>
 <body data-theme="dark">
   <div id="widgetShell" class="widget-shell">
-    <!-- Top Drag & Control Bar -->
+    <!-- Compact Top Drag & Control Bar -->
     <header id="dragHeader" class="widget-header">
       <div class="brand-group" id="dragSurface" title="Kéo để di chuyển vị trí lịch trên Desktop">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="4.5" width="14" height="12.5" rx="2.5"></rect>
             <path d="M6.5 2.5v3M13.5 2.5v3M3 8.5h14"></path>
-            <path d="M7.2 12.2h2.2M7.2 14.6h5.6"></path>
           </svg>
         </div>
         <div class="brand-text">
-          <div class="brand-title">QLVB LỊCH BÁO CÁO</div>
-          <div id="syncSubtitle" class="brand-subtitle">Chưa kết nối Google Sheets</div>
+          <div class="brand-title">QLVB LỊCH</div>
+          <div id="syncSubtitle" class="brand-subtitle">Chưa kết nối</div>
         </div>
       </div>
 
       <div class="header-actions">
         <button id="btnSync" class="icon-btn" type="button" title="Đồng bộ Google Sheets ngay" aria-label="Đồng bộ ngay">
-          <svg class="icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M16.2 10a6.2 6.2 0 0 1-10.7 4.3L3.8 12.6"></path>
             <path d="M3.8 10a6.2 6.2 0 0 1 10.7-4.3l1.7 1.7"></path>
             <path d="M16.2 3.8v3.6h-3.6"></path>
@@ -35,18 +34,18 @@
         </button>
 
         <button id="btnLock" class="icon-btn" type="button" title="Khóa / Mở khóa kéo thả vị trí" aria-label="Khóa vị trí">
-          <svg id="iconUnlocked" class="icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg id="iconUnlocked" class="icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <rect x="4" y="9" width="12" height="8" rx="2"></rect>
             <path d="M7 9V6.5a3 3 0 0 1 5.7-1.2"></path>
           </svg>
-          <svg id="iconLocked" class="icon-svg hidden" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg id="iconLocked" class="icon-svg hidden" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <rect x="4" y="9" width="12" height="8" rx="2"></rect>
             <path d="M7 9V6.5a3 3 0 0 1 6 0V9"></path>
           </svg>
         </button>
 
         <button id="btnSettings" class="icon-btn" type="button" title="Cài đặt đồng bộ & kính mờ" aria-label="Cài đặt">
-          <svg class="icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="10" cy="10" r="2.6"></circle>
             <path d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1"></path>
           </svg>
@@ -54,23 +53,25 @@
       </div>
     </header>
 
-    <!-- Alert Summary Strip -->
+    <!-- Compact Single-Row Alert Strip (click to view list drawer) -->
     <section class="alert-strip" aria-label="Tổng hợp cảnh báo báo cáo">
       <button id="btnFilterOverdue" class="alert-metric metric-overdue" type="button" title="Xem danh sách báo cáo quá hạn">
         <span class="metric-label">Quá hạn</span>
         <span id="countOverdue" class="metric-value">0</span>
       </button>
       <button id="btnFilterUrgent" class="alert-metric metric-urgent" type="button" title="Xem danh sách báo cáo đến hạn trong 7 ngày">
-        <span class="metric-label">Hạn ≤ 7 ngày</span>
+        <span class="metric-label">≤ 7 ngày</span>
         <span id="countUrgent" class="metric-value">0</span>
       </button>
-      <button id="btnFilterMonth" class="alert-metric metric-month" type="button" title="Xem tổng báo cáo chưa xong trong tháng đang mở">
-        <span class="metric-label">Chờ tháng này</span>
+      <button id="btnFilterMonth" class="alert-metric metric-month" type="button" title="Xem báo cáo chưa xong trong tháng">
+        <span class="metric-label">Tháng</span>
         <span id="countMonthPending" class="metric-value">0</span>
       </button>
     </section>
 
-    <!-- Month Navigation & Calendar Grid -->
+    <div id="statusBanner" class="status-banner hidden" role="status"></div>
+
+    <!-- Main 8cm x 7cm Calendar Grid -->
     <section class="calendar-card" aria-label="Lịch tháng báo cáo">
       <div class="month-nav">
         <button id="btnPrevMonth" class="nav-btn" type="button" title="Tháng trước" aria-label="Tháng trước">
@@ -84,7 +85,7 @@
         </div>
 
         <div class="month-nav-right">
-          <button id="btnToday" class="today-btn" type="button" title="Quay về hôm nay">Hôm nay</button>
+          <button id="btnToday" class="today-btn" type="button" title="Quay về hôm nay">HN</button>
           <button id="btnNextMonth" class="nav-btn" type="button" title="Tháng sau" aria-label="Tháng sau">
             <svg class="icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M7.5 5l5 5-5 5"></path>
@@ -107,28 +108,29 @@
 
       <div class="calendar-legend" aria-hidden="true">
         <span class="legend-item"><i class="dot dot-overdue"></i>Quá hạn</span>
-        <span class="legend-item"><i class="dot dot-urgent"></i>≤ 7 ngày</span>
-        <span class="legend-item"><i class="dot dot-pending"></i>Chờ nộp</span>
-        <span class="legend-item"><i class="dot dot-done"></i>Hoàn thành</span>
+        <span class="legend-item"><i class="dot dot-urgent"></i>≤ 7n</span>
+        <span class="legend-item"><i class="dot dot-pending"></i>Chờ</span>
+        <span class="legend-item"><i class="dot dot-done"></i>Xong</span>
       </div>
     </section>
 
-    <!-- Lower Section: Selected Day / Alert List -->
-    <section class="list-section" aria-label="Danh sách báo cáo">
-      <div class="list-header">
-        <div class="list-title-group">
-          <h2 id="listTitle" class="list-title">Ngày --/--/----</h2>
-          <span id="listCount" class="list-count">0 báo cáo</span>
+    <!-- Overlay Drawer: Selected Day / Alert Report List -->
+    <aside id="listDrawer" class="overlay-drawer hidden" aria-hidden="true" aria-label="Danh sách báo cáo">
+      <div class="drawer-header">
+        <div class="drawer-title-wrap">
+          <h2 id="listTitle" class="drawer-title">Ngày --/--/----</h2>
+          <span id="listCount" class="detail-sub-count">0 báo cáo</span>
         </div>
-        <button id="btnBackToDay" class="text-action-btn hidden" type="button">Xem theo ngày</button>
+        <button id="btnCloseList" class="icon-btn" type="button" title="Quay lại lịch" aria-label="Đóng danh sách">
+          <svg class="icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M5 5l10 10M15 5L5 15"></path>
+          </svg>
+        </button>
       </div>
+      <div id="reportList" class="drawer-body report-list"></div>
+    </aside>
 
-      <div id="statusBanner" class="status-banner hidden" role="status"></div>
-
-      <div id="reportList" class="report-list"></div>
-    </section>
-
-    <!-- Read-Only Report Detail Drawer -->
+    <!-- Overlay Drawer: Read-Only Report Detail -->
     <aside id="detailDrawer" class="overlay-drawer hidden" aria-hidden="true">
       <div class="drawer-header">
         <div class="drawer-title-wrap">
@@ -144,11 +146,11 @@
       <div id="detailBody" class="drawer-body"></div>
     </aside>
 
-    <!-- Settings & Sync Drawer -->
+    <!-- Overlay Drawer: Settings & Sync -->
     <aside id="settingsDrawer" class="overlay-drawer hidden" aria-hidden="true">
       <div class="drawer-header">
         <div class="drawer-title-wrap">
-          <h3 class="drawer-title">Cài đặt đồng bộ & Kính mờ</h3>
+          <h3 class="drawer-title">Cài đặt & Đồng bộ</h3>
         </div>
         <button id="btnCloseSettings" class="icon-btn" type="button" title="Đóng cài đặt" aria-label="Đóng">
           <svg class="icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -158,20 +160,18 @@
       </div>
 
       <div class="drawer-body settings-body">
-        <!-- Quick Sync Bundle -->
         <div class="setting-block">
-          <label class="setting-label" for="inputQuickBundle">Kết nối nhanh từ QLVB PRO (1 chạm)</label>
-          <p class="setting-hint">Mở QLVB PRO → thẻ Đồng bộ → sao chép chuỗi <code>QLVB_SYNC_V1:...</code> và dán vào đây.</p>
-          <textarea id="inputQuickBundle" class="field-input field-textarea" rows="2" placeholder="Dán chuỗi QLVB_SYNC_V1:..."></textarea>
-          <button id="btnApplyBundle" class="primary-btn" type="button">Giải mã & Đồng bộ ngay</button>
+          <label class="setting-label" for="inputQuickBundle">Kết nối nhanh (1 chạm)</label>
+          <p class="setting-hint">Sao chép <code>QLVB_SYNC_V1:...</code> từ thẻ Đồng bộ của QLVB PRO rồi dán vào đây.</p>
+          <textarea id="inputQuickBundle" class="field-input field-textarea" rows="2" placeholder="QLVB_SYNC_V1:..."></textarea>
+          <button id="btnApplyBundle" class="primary-btn" type="button">Giải mã & Đồng bộ</button>
         </div>
 
-        <!-- Manual URL + Secret -->
         <div class="setting-block">
-          <label class="setting-label" for="inputWebAppUrl">Hoặc cấu hình Google Apps Script thủ công</label>
+          <label class="setting-label" for="inputWebAppUrl">Hoặc Apps Script thủ công</label>
           <input id="inputWebAppUrl" class="field-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
           <div class="secret-row">
-            <input id="inputSecret" class="field-input" type="password" placeholder="Mã bí mật (SYNC_SECRET)" autocomplete="off" />
+            <input id="inputSecret" class="field-input" type="password" placeholder="SYNC_SECRET" autocomplete="off" />
             <button id="btnToggleSecret" class="secondary-btn compact-btn" type="button">Hiện</button>
           </div>
           <button id="btnSaveSync" class="secondary-btn full-width" type="button">Lưu & Kéo dữ liệu</button>
@@ -179,26 +179,29 @@
 
         <div id="settingsFeedback" class="settings-feedback hidden" role="status"></div>
 
-        <!-- Frosted Glass Appearance -->
         <div class="setting-block">
-          <span class="setting-label">Giao diện kính mờ (Acrylic Blur)</span>
+          <span class="setting-label">Kính mờ (Blur)</span>
           <div class="theme-grid" role="radiogroup" aria-label="Chủ đề kính mờ">
-            <button class="theme-option" type="button" data-theme-choice="dark">Kính tối</button>
-            <button class="theme-option" type="button" data-theme-choice="light">Kính sáng</button>
-            <button class="theme-option" type="button" data-theme-choice="clear">Siêu trong</button>
+            <button class="theme-option" type="button" data-theme-choice="dark">Tối</button>
+            <button class="theme-option" type="button" data-theme-choice="light">Sáng</button>
+            <button class="theme-option" type="button" data-theme-choice="clear">Trong</button>
+          </div>
+
+          <div class="blur-mode-grid" role="radiogroup" aria-label="Chế độ làm mờ nền">
+            <button class="theme-option" type="button" data-blur-mode="deep">Mờ sâu</button>
+            <button class="theme-option" type="button" data-blur-mode="acrylic">Acrylic Win11</button>
           </div>
 
           <div class="slider-row">
-            <label for="inputOpacity" class="slider-label">Độ mờ nền kính</label>
+            <label for="inputOpacity" class="slider-label">Độ phủ lớp kính</label>
             <span id="opacityValueLabel" class="slider-value">52%</span>
           </div>
-          <input id="inputOpacity" class="range-input" type="range" min="15" max="88" step="1" value="52" />
+          <input id="inputOpacity" class="range-input" type="range" min="10" max="100" step="1" value="52" />
         </div>
 
-        <!-- Automation & Desktop Behavior -->
         <div class="setting-block">
           <div class="inline-setting">
-            <label for="selectSyncInterval" class="setting-sublabel">Tự động đồng bộ mỗi</label>
+            <label for="selectSyncInterval" class="setting-sublabel">Tự đồng bộ mỗi</label>
             <select id="selectSyncInterval" class="field-select">
               <option value="5">5 phút</option>
               <option value="10">10 phút</option>
@@ -208,7 +211,7 @@
           </div>
 
           <label class="toggle-row">
-            <span>Cảnh báo Windows (Toast) khi quá hạn / ≤ 7 ngày</span>
+            <span>Thông báo Windows</span>
             <input id="checkNotify" type="checkbox" />
           </label>
 
@@ -218,16 +221,16 @@
           </label>
 
           <label class="toggle-row">
-            <span>Khóa cố định vị trí trên Desktop</span>
+            <span>Khóa vị trí Desktop</span>
             <input id="checkLocked" type="checkbox" />
           </label>
 
-          <button id="btnResetPosition" class="secondary-btn full-width" type="button">Đưa lịch về góc phải màn hình</button>
+          <button id="btnResetPosition" class="secondary-btn full-width" type="button">Về góc phải (8×7cm)</button>
         </div>
 
         <div class="portable-meta">
           <div id="metaSheetName">Bảng tính: Chưa kết nối</div>
-          <div id="metaDataDir">Dữ liệu Portable: —</div>
+          <div id="metaDataDir">Dữ liệu: —</div>
         </div>
       </div>
     </aside>

@@ -8,13 +8,19 @@ use url::Url;
 
 const QUICK_BUNDLE_PREFIX: &str = "QLVB_SYNC_V1:";
 
+fn default_blur_mode() -> String {
+    "deep".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetConfig {
     pub web_app_url: String,
     pub secret: String,
     pub theme: String,        // "dark" | "light" | "clear"
-    pub opacity_pct: u8,      // 15..92
+    #[serde(default = "default_blur_mode")]
+    pub blur_mode: String,    // "deep" | "acrylic"
+    pub opacity_pct: u8,      // 10..100 (frost tint density)
     pub sync_interval_min: u32, // 5 | 10 | 15 | 30
     pub locked: bool,
     pub notify_enabled: bool,
@@ -33,14 +39,15 @@ impl Default for WidgetConfig {
             web_app_url: String::new(),
             secret: String::new(),
             theme: "dark".to_string(),
+            blur_mode: default_blur_mode(),
             opacity_pct: 52,
             sync_interval_min: 10,
             locked: false,
             notify_enabled: true,
             window_x: None,
             window_y: None,
-            window_w: Some(364),
-            window_h: Some(588),
+            window_w: Some(302),
+            window_h: Some(265),
             spreadsheet_name: None,
             last_synced_at: None,
             last_revision: 0,
