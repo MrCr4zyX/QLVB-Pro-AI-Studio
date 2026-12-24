@@ -62,7 +62,8 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 
 const DEFAULT_LOGICAL_W: f32 = 352.0; // balanced width matching Tauri widget proportions for crisp bold text
 const CALENDAR_LOGICAL_H: f32 = 292.0; // compact calendar face at top
-const PANEL_EXTRA_LOGICAL_H: f32 = 152.0; // docked report list/detail panel directly below calendar
+const PANEL_EXTRA_LOGICAL_H: f32 = 152.0; // docked report list panel directly below calendar
+const DETAIL_EXTRA_LOGICAL_H: f32 = 190.0; // full-widget document detail overlay height matching Tauri
 
 const WM_APP_TRAY: u32 = WM_APP + 1;
 const WM_APP_SYNC_DONE: u32 = WM_APP + 2;
@@ -499,10 +500,14 @@ impl WidgetApp {
     }
 
     fn sync_window_height(&mut self) {
-        let target_h = if self.bottom_panel == BottomPanel::Closed {
-            self.calendar_height.round() as u32
-        } else {
-            (self.calendar_height + PANEL_EXTRA_LOGICAL_H * self.scale).round() as u32
+        let target_h = match self.bottom_panel {
+            BottomPanel::Closed => self.calendar_height.round() as u32,
+            BottomPanel::List => {
+                (self.calendar_height + PANEL_EXTRA_LOGICAL_H * self.scale).round() as u32
+            }
+            BottomPanel::Detail => {
+                (self.calendar_height + DETAIL_EXTRA_LOGICAL_H * self.scale).round() as u32
+            }
         };
 
         let mut target_y = self.base_win_y;
@@ -668,12 +673,14 @@ impl WidgetApp {
             HitAction::BackToList => {
                 self.bottom_panel = BottomPanel::List;
                 self.scroll_y = 0.0;
+                self.sync_window_height();
                 self.request_redraw();
             }
             HitAction::SelectReport(idx) => {
                 self.selected_report_idx = Some(idx);
                 self.scroll_y = 0.0;
                 self.bottom_panel = BottomPanel::Detail;
+                self.sync_window_height();
                 self.request_redraw();
             }
             HitAction::DragHeader => {}
@@ -935,6 +942,7 @@ unsafe extern "system" fn main_wndproc(
                                 BottomPanel::Detail => {
                                     app.bottom_panel = BottomPanel::List;
                                     app.scroll_y = 0.0;
+                                    app.sync_window_height();
                                     app.request_redraw();
                                 }
                                 BottomPanel::List => {

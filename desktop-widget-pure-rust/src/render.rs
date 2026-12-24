@@ -663,21 +663,19 @@ pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
         let cal_h = input.calendar_height.min(fh);
         render_calendar_section(g, family, &pal, input, cal_h, &mut hits);
 
-        // Draw the bottom docked Report List / Detail panel right below the calendar when opened
+        // Draw the bottom docked Report List right below the calendar when opened
         if input.bottom_panel != BottomPanel::Closed && fh > cal_h + 40.0 * s {
             let panel_x = 8.0 * s;
             let panel_y = cal_h + 2.0 * s;
             let panel_w = fw - panel_x * 2.0;
             let panel_h = fh - panel_y - 8.0 * s;
-            max_scroll = match input.bottom_panel {
-                BottomPanel::List => {
-                    render_bottom_list(g, family, &pal, input, panel_x, panel_y, panel_w, panel_h, &mut hits)
-                }
-                BottomPanel::Detail => {
-                    render_bottom_detail(g, family, &pal, input, panel_x, panel_y, panel_w, panel_h, &mut hits)
-                }
-                BottomPanel::Closed => 0.0,
-            };
+            max_scroll = render_bottom_list(g, family, &pal, input, panel_x, panel_y, panel_w, panel_h, &mut hits);
+        }
+
+        // Full-widget frosted document detail overlay (matches Tauri full detail card layout)
+        if input.bottom_panel == BottomPanel::Detail {
+            hits.clear();
+            max_scroll = render_full_detail_overlay(g, family, &pal, input, fw, fh, rad, &mut hits);
         }
 
         if !family.is_null() {
@@ -1455,130 +1453,312 @@ unsafe fn render_bottom_list(
     max_scroll
 }
 
+enum DetailRow {
+    Pair {
+        left_lbl: &'static str,
+        left_val: String,
+        right_lbl: &'static str,
+        right_val: String,
+    },
+    Single {
+        lbl: &'static str,
+        val: String,
+    },
+}
+
+fn non_empty_or_dash(s: &str) -> String {
+    let t = s.trim();
+    if t.is_empty() {
+        "—".to_string()
+    } else {
+        t.to_string()
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-unsafe fn render_bottom_detail(
+unsafe fn render_full_detail_overlay(
     g: *mut GpGraphics,
     family: *const GpFontFamily,
     pal: &Palette,
     input: &RenderInput,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
+    fw: f32,
+    fh: f32,
+    rad: f32,
     hits: &mut Vec<HitRegion>,
 ) -> f32 {
     let s = input.scale;
-    fill_round_rect(g, x, y, w, h, 9.0 * s, pal.panel_fill);
-    stroke_round_rect(g, x, y, w, h, 9.0 * s, pal.border_subtle, 1.0);
+    let is_light = input.config.theme == "light";
+    let overlay_bg = if is_light {
+        argb(238, 244, 248, 255)
+    } else {
+        argb(230, 10, 16, 28)
+    };
+    let card_bg = if is_light {
+        argb(225, 255, 255, 255)
+    } else {
+        argb(205, 16, 24, 40)
+    };
+    let card_border = if is_light {
+        argb(58, 15, 23, 42)
+    } else {
+        argb(66, 148, 163, 184)
+    };
 
-    let pad = 8.0 * s;
-    let hdr_h = 28.0 * s;
-    let back_sz = 20.0 * s;
+    // Full-widget dimmed glass overlay
+    fill_round_rect(g, 0.5, 0.5, fw - 1.0, fh - 1.0, rad, overlay_bg);
+    stroke_round_rect(g, 0.5, 0.5, fw - 1.0, fh - 1.0, rad, pal.border_strong, 1.0);
+
+    let pad = 12.0 * s;
+    let hdr_h = 52.0 * s;
+
+    // Close button `×` (returns smoothly to calendar + report list)
+    let close_sz = 26.0 * s;
+    let close_x = fw - pad - close_sz;
+    let close_y = 13.0 * s;
     let back_act = HitAction::BackToList;
-    let hov_back = input.hover_action == Some(&back_act);
+    let hov_close = input.hover_action == Some(&back_act);
     fill_round_rect(
         g,
-        x + pad,
-        y + 5.0 * s,
-        back_sz,
-        back_sz,
-        5.0 * s,
-        if hov_back { pal.card_hover } else { pal.card_fill },
+        close_x,
+        close_y,
+        close_sz,
+        close_sz,
+        7.0 * s,
+        if hov_close { pal.card_hover } else { card_bg },
     );
-    draw_text(g, family, "‹", x + pad, y + 3.5 * s, back_sz, back_sz, 14.0 * s, true, pal.text_primary, None, ALIGN_CENTER, ALIGN_CENTER, false);
-    hits.push(HitRegion {
-        x: x + pad,
-        y: y + 5.0 * s,
-        w: back_sz,
-        h: back_sz,
-        action: back_act,
-    });
-
-    let close_sz = 19.0 * s;
-    let close_x = x + w - pad - close_sz;
-    let close_y = y + 5.5 * s;
-    let close_act = HitAction::ClosePanel;
-    let hov_close = input.hover_action == Some(&close_act);
-    if hov_close {
-        fill_round_rect(g, close_x, close_y, close_sz, close_sz, 5.0 * s, pal.card_hover);
-    }
-    draw_text(g, family, "×", close_x, close_y - 1.0 * s, close_sz, close_sz, 13.5 * s, true, if hov_close { pal.text_primary } else { pal.text_muted }, None, ALIGN_CENTER, ALIGN_CENTER, false);
+    stroke_round_rect(
+        g,
+        close_x,
+        close_y,
+        close_sz,
+        close_sz,
+        7.0 * s,
+        if hov_close { pal.border_strong } else { card_border },
+        1.0,
+    );
+    draw_text(
+        g,
+        family,
+        "×",
+        close_x,
+        close_y - 1.0 * s,
+        close_sz,
+        close_sz,
+        15.5 * s,
+        true,
+        if hov_close { pal.text_primary } else { pal.text_secondary },
+        None,
+        ALIGN_CENTER,
+        ALIGN_CENTER,
+        false,
+    );
     hits.push(HitRegion {
         x: close_x,
         y: close_y,
         w: close_sz,
         h: close_sz,
-        action: close_act,
+        action: back_act,
     });
 
     let Some(rep) = input.selected_report_idx.and_then(|i| input.reports.get(i)) else {
         return 0.0;
     };
-    let tc = tag_color(pal, rep.tag);
-    let title_w = (close_x - (x + pad + back_sz + 8.0 * s)).max(60.0 * s);
-    draw_text(g, family, &format!("{} · {}", rep.kind, rep.count_label), x + pad + back_sz + 6.0 * s, y + 3.0 * s, title_w, 12.0 * s, 8.6 * s, true, tc, None, ALIGN_NEAR, ALIGN_CENTER, false);
-    draw_text(g, family, &rep.doc_code, x + pad + back_sz + 6.0 * s, y + 14.5 * s, title_w, 14.0 * s, 10.6 * s, true, pal.text_primary, None, ALIGN_NEAR, ALIGN_CENTER, false);
 
-    let mut fields: Vec<(&str, String)> = vec![
-        ("HẠN BÁO CÁO", rep.display_due.clone()),
-        ("CHU KỲ LẶP", rep.repeat_rule.clone()),
-        ("NGÀY BAN HÀNH", display_date(&rep.doc.issued)),
-        ("ĐỘ MẬT", rep.doc.security_level.clone()),
-        ("CƠ QUAN BAN HÀNH", if rep.doc.agency.is_empty() { "—".to_string() } else { rep.doc.agency.clone() }),
-        ("TRÍCH YẾU NỘI DUNG", if rep.doc.summary.is_empty() { "—".to_string() } else { rep.doc.summary.clone() }),
-        ("HIỆU LỰC", rep.doc.effect_status.clone()),
+    let tc = tag_color(pal, rep.tag);
+    let title_w = (close_x - pad - 10.0 * s).max(80.0 * s);
+    draw_text(
+        g,
+        family,
+        &format!("{} · {}", rep.kind, rep.count_label),
+        pad,
+        9.0 * s,
+        title_w,
+        16.0 * s,
+        10.2 * s,
+        true,
+        tc,
+        None,
+        ALIGN_NEAR,
+        ALIGN_CENTER,
+        false,
+    );
+    draw_text(
+        g,
+        family,
+        &rep.doc_code,
+        pad,
+        24.0 * s,
+        title_w,
+        22.0 * s,
+        14.6 * s,
+        true,
+        pal.text_primary,
+        None,
+        ALIGN_NEAR,
+        ALIGN_CENTER,
+        false,
+    );
+
+    let mut sep_pen: *mut GpPen = null_mut();
+    GdipCreatePen1(pal.border_subtle, 1.0, UNIT_PIXEL, &mut sep_pen);
+    GdipDrawLine(g, sep_pen, pad, hdr_h, fw - pad, hdr_h);
+    GdipDeletePen(sep_pen);
+
+    // Exact 2-col & 1-col structured rows matching full detail screenshot
+    let mut rows: Vec<DetailRow> = vec![
+        DetailRow::Pair {
+            left_lbl: "HẠN BÁO CÁO",
+            left_val: non_empty_or_dash(&rep.display_due),
+            right_lbl: "CHU KỲ LẶP",
+            right_val: non_empty_or_dash(&rep.repeat_rule),
+        },
+        DetailRow::Pair {
+            left_lbl: "NGÀY BAN HÀNH",
+            left_val: non_empty_or_dash(&display_date(&rep.doc.issued)),
+            right_lbl: "ĐỘ MẬT",
+            right_val: non_empty_or_dash(&rep.doc.security_level),
+        },
+        DetailRow::Single {
+            lbl: "CƠ QUAN BAN HÀNH",
+            val: non_empty_or_dash(&rep.doc.agency),
+        },
+        DetailRow::Single {
+            lbl: "TRÍCH YẾU NỘI DUNG",
+            val: non_empty_or_dash(&rep.doc.summary),
+        },
+        DetailRow::Pair {
+            left_lbl: "LOẠI VĂN BẢN",
+            left_val: non_empty_or_dash(&rep.doc.type_name),
+            right_lbl: "HIỆU LỰC",
+            right_val: non_empty_or_dash(&rep.doc.effect_status),
+        },
     ];
-    if !rep.doc.type_name.is_empty() {
-        fields.push(("LOẠI VĂN BẢN", rep.doc.type_name.clone()));
-    }
     if !rep.doc.fields.is_empty() {
-        fields.push(("LĨNH VỰC", rep.doc.fields.join(", ")));
+        rows.push(DetailRow::Single {
+            lbl: "LĨNH VỰC CÔNG TÁC",
+            val: rep.doc.fields.join(", "),
+        });
     }
-    if !rep.doc.notes.is_empty() {
-        fields.push(("GHI CHÚ VĂN BẢN", rep.doc.notes.clone()));
+    if !rep.doc.notes.trim().is_empty() {
+        rows.push(DetailRow::Single {
+            lbl: "GHI CHÚ VĂN BẢN",
+            val: rep.doc.notes.clone(),
+        });
     }
     if let Some(ref cd) = rep.completed_date {
-        fields.push(("NGÀY HOÀN THÀNH", display_date(cd)));
-        if !rep.result_symbol.is_empty() {
-            fields.push(("SỐ BÁO CÁO KẾT QUẢ", rep.result_symbol.clone()));
+        if !rep.result_symbol.trim().is_empty() {
+            rows.push(DetailRow::Pair {
+                left_lbl: "NGÀY HOÀN THÀNH",
+                left_val: display_date(cd),
+                right_lbl: "SỐ BÁO CÁO KẾT QUẢ",
+                right_val: rep.result_symbol.clone(),
+            });
+        } else {
+            rows.push(DetailRow::Single {
+                lbl: "NGÀY HOÀN THÀNH",
+                val: display_date(cd),
+            });
         }
-        if !rep.result_notes.is_empty() {
-            fields.push(("GHI CHÚ KẾT QUẢ", rep.result_notes.clone()));
+        if !rep.result_notes.trim().is_empty() {
+            rows.push(DetailRow::Single {
+                lbl: "GHI CHÚ KẾT QUẢ",
+                val: rep.result_notes.clone(),
+            });
         }
-    } else if !rep.notes.is_empty() {
-        fields.push(("GHI CHÚ KỲ BÁO CÁO", rep.notes.clone()));
+    } else if !rep.notes.trim().is_empty() {
+        rows.push(DetailRow::Single {
+            lbl: "GHI CHÚ KỲ BÁO CÁO",
+            val: rep.notes.clone(),
+        });
     }
 
-    let body_y = y + hdr_h + 4.0 * s;
-    let body_h = (y + h - body_y - 7.0 * s).max(36.0 * s);
-    let card_w = w - pad * 2.0;
+    let body_y = hdr_h + 10.0 * s;
+    let body_h = (fh - body_y - 10.0 * s).max(40.0 * s);
+    let content_w = fw - pad * 2.0;
+    let col_gap = 8.0 * s;
+    let half_w = (content_w - col_gap) * 0.5;
+    let row_gap = 8.0 * s;
+    let lbl_size = 8.8 * s;
+    let val_size = 11.4 * s;
+    let inner_pad_x = 10.0 * s;
+    let min_box_h = 46.0 * s;
 
-    let mut heights = Vec::with_capacity(fields.len());
+    let mut heights = Vec::with_capacity(rows.len());
     let mut total_h = 0.0f32;
-    let gap = 4.0 * s;
-    for (_, val) in &fields {
-        let vh = measure_text_height(g, family, val, card_w - 14.0 * s, 9.8 * s, false);
-        let box_h = 15.0 * s + vh + 6.0 * s;
-        heights.push(box_h);
-        total_h += box_h + gap;
+    for row in &rows {
+        let bh = match row {
+            DetailRow::Pair { left_val, right_val, .. } => {
+                let lh = measure_text_height(g, family, left_val, half_w - inner_pad_x * 2.0, val_size, true);
+                let rh = measure_text_height(g, family, right_val, half_w - inner_pad_x * 2.0, val_size, true);
+                (22.0 * s + lh.max(rh) + 9.0 * s).max(min_box_h)
+            }
+            DetailRow::Single { val, .. } => {
+                let vh = measure_text_height(g, family, val, content_w - inner_pad_x * 2.0, val_size, true);
+                (22.0 * s + vh + 10.0 * s).max(min_box_h)
+            }
+        };
+        heights.push(bh);
+        total_h += bh + row_gap;
     }
-    total_h = (total_h - gap).max(0.0);
+    total_h = (total_h - row_gap).max(0.0);
     let max_scroll = (total_h - body_h).max(0.0);
     let scroll = input.scroll_y.clamp(0.0, max_scroll);
 
-    GdipSetClipRect(g, x, body_y, w, body_h, COMBINE_MODE_REPLACE);
+    let draw_field_card = |x: f32, y: f32, w: f32, h: f32, lbl: &str, val: &str| {
+        fill_round_rect(g, x, y, w, h, 8.5 * s, card_bg);
+        stroke_round_rect(g, x, y, w, h, 8.5 * s, card_border, 1.0);
+        draw_text(
+            g,
+            family,
+            lbl,
+            x + inner_pad_x,
+            y + 6.0 * s,
+            w - inner_pad_x * 2.0,
+            13.0 * s,
+            lbl_size,
+            true,
+            pal.text_muted,
+            None,
+            ALIGN_NEAR,
+            ALIGN_CENTER,
+            false,
+        );
+        draw_text(
+            g,
+            family,
+            val,
+            x + inner_pad_x,
+            y + 20.5 * s,
+            w - inner_pad_x * 2.0,
+            h - 26.0 * s,
+            val_size,
+            true,
+            pal.text_primary,
+            None,
+            ALIGN_NEAR,
+            ALIGN_NEAR,
+            true,
+        );
+    };
+
+    GdipSetClipRect(g, 0.0, body_y, fw, body_h, COMBINE_MODE_REPLACE);
     let mut fy = body_y - scroll;
-    for ((lbl, val), box_h) in fields.iter().zip(heights.iter()) {
-        if fy + box_h >= body_y && fy <= body_y + body_h {
-            fill_round_rect(g, x + pad, fy, card_w, *box_h, 6.0 * s, pal.card_fill);
-            stroke_round_rect(g, x + pad, fy, card_w, *box_h, 6.0 * s, pal.border_subtle, 1.0);
-            draw_text(g, family, lbl, x + pad + 7.0 * s, fy + 3.5 * s, card_w - 14.0 * s, 10.5 * s, 8.0 * s, true, pal.text_muted, None, ALIGN_NEAR, ALIGN_CENTER, false);
-            draw_text(g, family, val, x + pad + 7.0 * s, fy + 14.5 * s, card_w - 14.0 * s, *box_h - 17.5 * s, 9.8 * s, false, pal.text_primary, None, ALIGN_NEAR, ALIGN_NEAR, true);
+    for (row, bh) in rows.iter().zip(heights.iter()) {
+        if fy + bh >= body_y && fy <= body_y + body_h {
+            match row {
+                DetailRow::Pair { left_lbl, left_val, right_lbl, right_val } => {
+                    draw_field_card(pad, fy, half_w, *bh, left_lbl, left_val);
+                    draw_field_card(pad + half_w + col_gap, fy, half_w, *bh, right_lbl, right_val);
+                }
+                DetailRow::Single { lbl, val } => {
+                    draw_field_card(pad, fy, content_w, *bh, lbl, val);
+                }
+            }
         }
-        fy += box_h + gap;
+        fy += bh + row_gap;
     }
     GdipResetClip(g);
-    draw_scrollbar(g, x + w - 4.5 * s, body_y, body_h, scroll, max_scroll, total_content_or_h(total_h), pal, s);
+    draw_scrollbar(g, fw - 5.5 * s, body_y, body_h, scroll, max_scroll, total_h, pal, s);
     max_scroll
 }
 
