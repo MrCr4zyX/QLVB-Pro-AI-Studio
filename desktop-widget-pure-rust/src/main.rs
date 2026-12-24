@@ -36,7 +36,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
-    GetDpiForSystem, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
@@ -59,6 +60,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
+const WM_DPICHANGED: u32 = 0x02E0;
 
 const DEFAULT_LOGICAL_W: f32 = 352.0; // balanced width matching Tauri widget proportions for crisp bold text
 const CALENDAR_LOGICAL_H: f32 = 292.0; // compact calendar face at top
@@ -970,6 +972,31 @@ unsafe extern "system" fn main_wndproc(
             });
             0
         }
+        WM_DPICHANGED => {
+            let new_dpi = (wparam & 0xFFFF) as f32;
+            if new_dpi >= 96.0 {
+                let suggested = lparam as *const RECT;
+                APP.with(|cell| {
+                    if let Ok(mut guard) = cell.try_borrow_mut() {
+                        if let Some(ref mut app) = *guard {
+                            app.scale = new_dpi / 96.0;
+                            app.calendar_height = (CALENDAR_LOGICAL_H * app.scale).round();
+                            app.width = (DEFAULT_LOGICAL_W * app.scale).round() as u32;
+                            if !suggested.is_null() {
+                                app.win_x = (*suggested).left;
+                                app.win_y = (*suggested).top;
+                                app.base_win_y = app.win_y;
+                            }
+                            app.height = 0; // force SetWindowPos width+height sync
+                            app.sync_window_height();
+                            app.wp_cache.invalidate_region();
+                            app.request_redraw();
+                        }
+                    }
+                });
+            }
+            0
+        }
         WM_APP_TRAY => {
             let ev = (lparam & 0xFFFF) as u32;
             if ev == WM_RBUTTONUP {
@@ -1227,11 +1254,11 @@ fn main() {
     unsafe {
         let hinst = GetModuleHandleW(null());
         let dpi = GetDpiForSystem().max(96) as f32;
-        let scale = dpi / 96.0;
-        let w = (DEFAULT_LOGICAL_W * scale).round() as u32;
-        let h = (CALENDAR_LOGICAL_H * scale).round() as u32;
+        let mut scale = dpi / 96.0;
+        let mut w = (DEFAULT_LOGICAL_W * scale).round() as u32;
+        let mut h = (CALENDAR_LOGICAL_H * scale).round() as u32;
 
-        let (start_x, start_y) = match (config.window_x, config.window_y) {
+        let (mut start_x, mut start_y) = match (config.window_x, config.window_y) {
             (Some(x), Some(y)) if is_on_any_monitor(x, y) => (x, y),
             _ => default_top_right_position(w, h),
         };
@@ -1269,6 +1296,32 @@ fn main() {
         );
         if hwnd.is_null() {
             return;
+        }
+
+        // Sync exact per-monitor DPI so DWM never bitmap-scales the widget on 125%/150% displays
+        let win_dpi = GetDpiForWindow(hwnd);
+        if win_dpi >= 96 {
+            let exact_scale = win_dpi as f32 / 96.0;
+            if (exact_scale - scale).abs() > 0.01 {
+                scale = exact_scale;
+                w = (DEFAULT_LOGICAL_W * scale).round() as u32;
+                h = (CALENDAR_LOGICAL_H * scale).round() as u32;
+                let (nx, ny) = match (config.window_x, config.window_y) {
+                    (Some(x), Some(y)) if is_on_any_monitor(x, y) => (x, y),
+                    _ => default_top_right_position(w, h),
+                };
+                start_x = nx;
+                start_y = ny;
+                SetWindowPos(
+                    hwnd,
+                    null_mut(),
+                    start_x,
+                    start_y,
+                    w as i32,
+                    h as i32,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
         }
 
         let mut app = WidgetApp::new(hwnd, hinst, config, scale, start_x, start_y, w, h);
