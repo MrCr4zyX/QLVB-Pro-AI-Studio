@@ -6,9 +6,9 @@ use windows_sys::Win32::Graphics::GdiPlus::{
     GdipCreateFontFamilyFromName, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill,
     GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont, GdipDeleteFontFamily,
     GdipDeleteGraphics, GdipDeletePath, GdipDeletePen, GdipDeleteStringFormat, GdipDisposeImage,
-    GdipDrawArc, GdipDrawEllipse, GdipDrawLine, GdipDrawPath, GdipDrawString,
-    GdipFillPath, GdipGetImageGraphicsContext, GdipGraphicsClear, GdipMeasureString,
-    GdipResetClip, GdipSetClipRect, GdipSetSmoothingMode, GdipSetStringFormatAlign,
+    GdipDrawArc, GdipDrawEllipse, GdipDrawLine, GdipDrawPath, GdipDrawString, GdipFillPath,
+    GdipGetImageGraphicsContext, GdipGraphicsClear, GdipMeasureString, GdipResetClip,
+    GdipSetClipRect, GdipSetPenDashStyle, GdipSetSmoothingMode, GdipSetStringFormatAlign,
     GdipSetStringFormatFlags, GdipSetStringFormatLineAlign, GdipSetStringFormatTrimming,
     GdipSetTextRenderingHint, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, GpBitmap,
     GpBrush, GpFont, GpFontFamily, GpGraphics, GpImage, GpPath, GpPen, GpSolidFill, GpStringFormat,
@@ -20,7 +20,7 @@ const UNIT_PIXEL: i32 = 2;
 const FONT_STYLE_REGULAR: i32 = 0;
 const FONT_STYLE_BOLD: i32 = 1;
 const SMOOTHING_ANTI_ALIAS: i32 = 4;
-const TEXT_RENDER_ANTI_ALIAS: i32 = 4; // Crisp smooth alpha without ClearType fringes on layered windows
+const TEXT_RENDER_ANTI_ALIAS: i32 = 4;
 const ALIGN_NEAR: i32 = 0;
 const ALIGN_CENTER: i32 = 1;
 const ALIGN_FAR: i32 = 2;
@@ -28,10 +28,11 @@ const FMT_FLAG_NO_WRAP: i32 = 0x1000;
 const TRIMMING_ELLIPSIS_CHAR: i32 = 3;
 const COMBINE_MODE_REPLACE: i32 = 0;
 const FILL_MODE_ALTERNATE: i32 = 0;
+const DASH_STYLE_DASH: i32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViewMode {
-    Calendar,
+pub enum BottomPanel {
+    Closed,
     List,
     Detail,
 }
@@ -57,7 +58,7 @@ pub enum HitAction {
     NextMonth,
     Today,
     SelectDay(String),
-    BackToCalendar,
+    ClosePanel,
     BackToList,
     SelectReport(usize),
 }
@@ -82,6 +83,7 @@ impl HitRegion {
 pub struct RenderInput<'a> {
     pub width: u32,
     pub height: u32,
+    pub calendar_height: f32,
     pub scale: f32,
     pub config: &'a WidgetConfig,
     pub reports: &'a [EnrichedReport],
@@ -90,7 +92,7 @@ pub struct RenderInput<'a> {
     pub current_year: i32,
     pub current_month: u32,
     pub selected_date_iso: &'a str,
-    pub view_mode: ViewMode,
+    pub bottom_panel: BottomPanel,
     pub list_mode: ListMode,
     pub scroll_y: f32,
     pub syncing: bool,
@@ -151,7 +153,8 @@ struct Palette {
     urgent_bg: u32,
     pending: u32,
     done: u32,
-    drawer_fill: u32,
+    panel_fill: u32,
+    empty_border: u32,
 }
 
 const fn argb(a: u8, r: u8, g: u8, b: u8) -> u32 {
@@ -165,16 +168,16 @@ fn build_palette(theme: &str, tint_pct: u8, is_wallpaper_mode: bool) -> Palette 
     match theme {
         "light" => Palette {
             shell_fill: argb(
-                if is_wallpaper_mode { lerp(48.0, 178.0) } else { lerp(36.0, 130.0) },
+                if is_wallpaper_mode { lerp(56.0, 185.0) } else { lerp(40.0, 140.0) },
                 244,
                 248,
                 255,
             ),
-            card_fill: argb(lerp(95.0, 175.0), 255, 255, 255),
-            card_hover: argb(218, 255, 255, 255),
+            card_fill: argb(lerp(98.0, 178.0), 255, 255, 255),
+            card_hover: argb(222, 255, 255, 255),
             border_subtle: argb(52, 15, 23, 42),
-            border_strong: argb(82, 15, 23, 42),
-            top_highlight: argb(190, 255, 255, 255),
+            border_strong: argb(86, 15, 23, 42),
+            top_highlight: argb(195, 255, 255, 255),
             text_primary: argb(255, 15, 23, 42),
             text_secondary: argb(242, 30, 41, 59),
             text_muted: argb(215, 71, 85, 105),
@@ -188,56 +191,59 @@ fn build_palette(theme: &str, tint_pct: u8, is_wallpaper_mode: bool) -> Palette 
             urgent_bg: argb(44, 217, 119, 6),
             pending: argb(255, 202, 138, 4),
             done: argb(255, 5, 150, 105),
-            drawer_fill: argb(218, 244, 248, 255),
+            panel_fill: argb(165, 255, 255, 255),
+            empty_border: argb(80, 15, 23, 42),
         },
         "clear" => Palette {
-            shell_fill: argb(lerp(18.0, 96.0), 10, 16, 30),
-            card_fill: argb(lerp(34.0, 88.0), 12, 20, 38),
-            card_hover: argb(115, 15, 23, 42),
-            border_subtle: argb(68, 255, 255, 255),
-            border_strong: argb(105, 255, 255, 255),
-            top_highlight: argb(95, 255, 255, 255),
+            shell_fill: argb(lerp(20.0, 100.0), 10, 16, 30),
+            card_fill: argb(lerp(36.0, 92.0), 12, 20, 38),
+            card_hover: argb(120, 15, 23, 42),
+            border_subtle: argb(70, 255, 255, 255),
+            border_strong: argb(110, 255, 255, 255),
+            top_highlight: argb(105, 255, 255, 255),
             text_primary: argb(255, 255, 255, 255),
             text_secondary: argb(242, 241, 245, 249),
             text_muted: argb(225, 203, 213, 225),
-            text_shadow: argb(175, 0, 0, 0),
+            text_shadow: argb(180, 0, 0, 0),
             accent: argb(255, 56, 189, 248),
             accent_soft: argb(60, 56, 189, 248),
             accent_border: argb(175, 56, 189, 248),
             overdue: argb(255, 248, 113, 113),
-            overdue_bg: argb(72, 239, 68, 68),
+            overdue_bg: argb(74, 239, 68, 68),
             urgent: argb(255, 251, 191, 36),
-            urgent_bg: argb(68, 245, 158, 11),
+            urgent_bg: argb(70, 245, 158, 11),
             pending: argb(255, 253, 224, 71),
             done: argb(255, 52, 211, 153),
-            drawer_fill: argb(198, 10, 16, 30),
+            panel_fill: argb(135, 10, 16, 30),
+            empty_border: argb(82, 255, 255, 255),
         },
         _ => Palette {
             shell_fill: argb(
-                if is_wallpaper_mode { lerp(46.0, 168.0) } else { lerp(32.0, 128.0) },
+                if is_wallpaper_mode { lerp(54.0, 174.0) } else { lerp(36.0, 136.0) },
                 10,
                 16,
                 30,
             ),
             card_fill: argb(lerp(36.0, 82.0), 255, 255, 255),
-            card_hover: argb(66, 255, 255, 255),
-            border_subtle: argb(46, 255, 255, 255),
-            border_strong: argb(80, 255, 255, 255),
-            top_highlight: argb(82, 255, 255, 255),
+            card_hover: argb(68, 255, 255, 255),
+            border_subtle: argb(48, 255, 255, 255),
+            border_strong: argb(86, 255, 255, 255),
+            top_highlight: argb(90, 255, 255, 255),
             text_primary: argb(255, 248, 250, 252),
             text_secondary: argb(242, 226, 232, 240),
             text_muted: argb(215, 176, 190, 208),
-            text_shadow: argb(155, 0, 0, 0),
+            text_shadow: argb(160, 0, 0, 0),
             accent: argb(255, 56, 189, 248),
             accent_soft: argb(56, 56, 189, 248),
             accent_border: argb(165, 56, 189, 248),
             overdue: argb(255, 248, 113, 113),
-            overdue_bg: argb(66, 239, 68, 68),
+            overdue_bg: argb(68, 239, 68, 68),
             urgent: argb(255, 251, 191, 36),
-            urgent_bg: argb(64, 245, 158, 11),
+            urgent_bg: argb(66, 245, 158, 11),
             pending: argb(255, 253, 224, 71),
             done: argb(255, 52, 211, 153),
-            drawer_fill: argb(218, 10, 16, 30),
+            panel_fill: argb(142, 10, 16, 30),
+            empty_border: argb(68, 255, 255, 255),
         },
     }
 }
@@ -290,6 +296,26 @@ unsafe fn stroke_round_rect(
     GdipDeletePath(path);
 }
 
+unsafe fn stroke_round_rect_dashed(
+    g: *mut GpGraphics,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    r: f32,
+    color: u32,
+    stroke_w: f32,
+) {
+    let path = make_rounded_path(x, y, w, h, r);
+    let mut pen: *mut GpPen = null_mut();
+    GdipCreatePen1(color, stroke_w, UNIT_PIXEL, &mut pen);
+    GdipSetPenDashStyle(pen, DASH_STYLE_DASH);
+    GdipDrawPath(g, pen, path);
+    GdipDeletePen(pen);
+    GdipDeletePath(path);
+}
+
+#[allow(clippy::too_many_arguments)]
 unsafe fn draw_text(
     g: *mut GpGraphics,
     family: *const GpFontFamily,
@@ -371,6 +397,56 @@ unsafe fn draw_text(
     GdipDeleteFont(font);
 }
 
+unsafe fn measure_text_width(
+    g: *mut GpGraphics,
+    family: *const GpFontFamily,
+    text: &str,
+    size_px: f32,
+    bold: bool,
+) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let wide = to_wide(text);
+    let mut font: *mut GpFont = null_mut();
+    GdipCreateFont(
+        family,
+        size_px,
+        if bold { FONT_STYLE_BOLD } else { FONT_STYLE_REGULAR },
+        UNIT_PIXEL,
+        &mut font,
+    );
+    let mut fmt: *mut GpStringFormat = null_mut();
+    GdipCreateStringFormat(0, 0, &mut fmt);
+    GdipSetStringFormatFlags(fmt, FMT_FLAG_NO_WRAP);
+    let layout = RectF {
+        X: 0.0,
+        Y: 0.0,
+        Width: 1000.0,
+        Height: 80.0,
+    };
+    let mut bounds = RectF {
+        X: 0.0,
+        Y: 0.0,
+        Width: 0.0,
+        Height: 0.0,
+    };
+    GdipMeasureString(
+        g,
+        wide.as_ptr(),
+        wide.len() as i32,
+        font,
+        &layout,
+        fmt,
+        &mut bounds,
+        null_mut(),
+        null_mut(),
+    );
+    GdipDeleteStringFormat(fmt);
+    GdipDeleteFont(font);
+    bounds.Width
+}
+
 unsafe fn measure_text_height(
     g: *mut GpGraphics,
     family: *const GpFontFamily,
@@ -422,9 +498,10 @@ unsafe fn measure_text_height(
 }
 
 unsafe fn draw_icon_calendar(g: *mut GpGraphics, x: f32, y: f32, s: f32, color: u32) {
+    let sw = (1.4 * s / 13.0).max(1.0);
     let mut pen: *mut GpPen = null_mut();
-    GdipCreatePen1(color, (1.4 * s / 13.0).max(1.0), UNIT_PIXEL, &mut pen);
-    stroke_round_rect(g, x + s * 0.14, y + s * 0.24, s * 0.72, s * 0.62, s * 0.14, color, (1.4 * s / 13.0).max(1.0));
+    GdipCreatePen1(color, sw, UNIT_PIXEL, &mut pen);
+    stroke_round_rect(g, x + s * 0.14, y + s * 0.24, s * 0.72, s * 0.62, s * 0.14, color, sw);
     GdipDrawLine(g, pen, x + s * 0.16, y + s * 0.44, x + s * 0.84, y + s * 0.44);
     GdipDrawLine(g, pen, x + s * 0.34, y + s * 0.13, x + s * 0.34, y + s * 0.30);
     GdipDrawLine(g, pen, x + s * 0.66, y + s * 0.13, x + s * 0.66, y + s * 0.30);
@@ -528,7 +605,6 @@ pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
         GdipSetSmoothingMode(g, SMOOTHING_ANTI_ALIAS);
         GdipSetTextRenderingHint(g, TEXT_RENDER_ANTI_ALIAS);
 
-        // In DWM modes, start with fully transparent canvas so DWM Blur/Acrylic shows through.
         if !is_wp {
             GdipGraphicsClear(g, 0);
         }
@@ -537,7 +613,6 @@ pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
         let fh = h as f32;
         let rad = 12.0 * s;
 
-        // Translucent glass shell tint + crisp subtle border + top specular highlight
         if is_wp {
             fill_round_rect(g, 0.0, 0.0, fw, fh, rad, pal.shell_fill);
         } else {
@@ -549,7 +624,6 @@ pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
         GdipDrawLine(g, hi_pen, rad, 1.2 * s, fw - rad, 1.2 * s);
         GdipDeletePen(hi_pen);
 
-        // Font family: Segoe UI (guaranteed crisp Vietnamese Unicode on Windows 10/11)
         let fam_name = to_wide_z("Segoe UI");
         let mut family: *mut GpFontFamily = null_mut();
         if GdipCreateFontFamilyFromName(fam_name.as_ptr(), null_mut(), &mut family) != 0 {
@@ -557,16 +631,25 @@ pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
             GdipCreateFontFamilyFromName(fallback.as_ptr(), null_mut(), &mut family);
         }
 
-        match input.view_mode {
-            ViewMode::Calendar => {
-                render_calendar_view(g, family, &pal, input, &mut hits);
-            }
-            ViewMode::List => {
-                max_scroll = render_list_view(g, family, &pal, input, &mut hits);
-            }
-            ViewMode::Detail => {
-                max_scroll = render_detail_view(g, family, &pal, input, &mut hits);
-            }
+        // Always draw the Calendar face at the top so the user always sees it
+        let cal_h = input.calendar_height.min(fh);
+        render_calendar_section(g, family, &pal, input, cal_h, &mut hits);
+
+        // Draw the bottom docked Report List / Detail panel right below the calendar when opened
+        if input.bottom_panel != BottomPanel::Closed && fh > cal_h + 40.0 * s {
+            let panel_x = 8.0 * s;
+            let panel_y = cal_h + 2.0 * s;
+            let panel_w = fw - panel_x * 2.0;
+            let panel_h = fh - panel_y - 8.0 * s;
+            max_scroll = match input.bottom_panel {
+                BottomPanel::List => {
+                    render_bottom_list(g, family, &pal, input, panel_x, panel_y, panel_w, panel_h, &mut hits)
+                }
+                BottomPanel::Detail => {
+                    render_bottom_detail(g, family, &pal, input, panel_x, panel_y, panel_w, panel_h, &mut hits)
+                }
+                BottomPanel::Closed => 0.0,
+            };
         }
 
         if !family.is_null() {
@@ -579,22 +662,22 @@ pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
     RenderResult { hits, max_scroll }
 }
 
-unsafe fn render_calendar_view(
+unsafe fn render_calendar_section(
     g: *mut GpGraphics,
     family: *const GpFontFamily,
     pal: &Palette,
     input: &RenderInput,
+    section_h: f32,
     hits: &mut Vec<HitRegion>,
 ) {
     let s = input.scale;
     let pad_x = 8.0 * s;
     let pad_y = 7.0 * s;
     let fw = input.width as f32;
-    let fh = input.height as f32;
     let inner_w = fw - pad_x * 2.0;
     let hover = input.hover_action;
 
-    // 1. Header bar (24px)
+    // 1. Header bar ("QLVB Calendar" + sync subtitle + 3 icons)
     let hdr_h = 24.0 * s;
     let btn_sz = 22.0 * s;
     let gap = 3.0 * s;
@@ -606,15 +689,18 @@ unsafe fn render_calendar_view(
     stroke_round_rect(g, pad_x, pad_y + 1.5 * s, mark_sz, mark_sz, 6.0 * s, pal.accent_border, 1.0);
     draw_icon_calendar(g, pad_x + 4.0 * s, pad_y + 5.5 * s, 13.0 * s, pal.accent);
 
+    let title_str = "QLVB Calendar";
+    let title_x = pad_x + mark_sz + 6.0 * s;
+    let title_w = measure_text_width(g, family, title_str, 10.6 * s, true) + 4.0 * s;
     draw_text(
         g,
         family,
-        "QLVB LỊCH",
-        pad_x + mark_sz + 5.0 * s,
+        title_str,
+        title_x,
         pad_y,
-        62.0 * s,
+        title_w,
         hdr_h,
-        10.5 * s,
+        10.6 * s,
         true,
         pal.text_primary,
         Some(pal.text_shadow),
@@ -624,22 +710,26 @@ unsafe fn render_calendar_view(
     );
 
     let sub = format_sync_subtitle(input.config, input.syncing);
-    draw_text(
-        g,
-        family,
-        &sub,
-        pad_x + mark_sz + 62.0 * s,
-        pad_y,
-        (drag_w - mark_sz - 62.0 * s).max(10.0),
-        hdr_h,
-        9.2 * s,
-        false,
-        pal.text_muted,
-        Some(pal.text_shadow),
-        ALIGN_NEAR,
-        ALIGN_CENTER,
-        false,
-    );
+    let sub_x = title_x + title_w + 2.0 * s;
+    let sub_w = (pad_x + drag_w - sub_x).max(0.0);
+    if sub_w > 18.0 * s {
+        draw_text(
+            g,
+            family,
+            &sub,
+            sub_x,
+            pad_y,
+            sub_w,
+            hdr_h,
+            9.2 * s,
+            false,
+            pal.text_muted,
+            Some(pal.text_shadow),
+            ALIGN_NEAR,
+            ALIGN_CENTER,
+            false,
+        );
+    }
 
     hits.push(HitRegion {
         x: pad_x,
@@ -649,7 +739,6 @@ unsafe fn render_calendar_view(
         action: HitAction::DragHeader,
     });
 
-    // Header icon buttons
     let btn_specs = [
         (HitAction::Sync, false),
         (HitAction::ToggleLock, input.config.locked),
@@ -703,9 +792,9 @@ unsafe fn render_calendar_view(
         bx += btn_sz + gap;
     }
 
-    // 2. Compact alert strip (22px)
-    let mut cur_y = pad_y + hdr_h + 4.0 * s;
-    let strip_h = 22.0 * s;
+    // 2. Alert strip (Quá hạn | ≤ 7 ngày | Tháng)
+    let mut cur_y = pad_y + hdr_h + 5.0 * s;
+    let strip_h = 23.0 * s;
     let (overdue_c, urgent_c, month_c) =
         count_alerts(input.reports, input.current_year, input.current_month);
     let m_gap = 4.0 * s;
@@ -718,14 +807,25 @@ unsafe fn render_calendar_view(
     for (idx, (lbl, cnt, val_color, tint_bg, act, highlight)) in metrics.into_iter().enumerate() {
         let mx = pad_x + (idx as f32) * (m_w + m_gap);
         let is_hov = hover == Some(&act);
-        let bg = if is_hov {
+        let is_sel = input.bottom_panel != BottomPanel::Closed
+            && matches!(
+                (&act, input.list_mode),
+                (HitAction::FilterOverdue, ListMode::Overdue)
+                    | (HitAction::FilterUrgent, ListMode::Urgent)
+                    | (HitAction::FilterMonth, ListMode::Month)
+            );
+        let bg = if is_sel {
+            pal.accent_soft
+        } else if is_hov {
             pal.card_hover
         } else if highlight {
             tint_bg
         } else {
             pal.card_fill
         };
-        let bdr = if highlight {
+        let bdr = if is_sel {
+            pal.accent_border
+        } else if highlight {
             (val_color & 0x00FF_FFFF) | 0x6E00_0000
         } else {
             pal.border_subtle
@@ -736,11 +836,11 @@ unsafe fn render_calendar_view(
             g,
             family,
             lbl,
-            mx + 6.0 * s,
+            mx + 7.0 * s,
             cur_y,
-            m_w * 0.68,
+            m_w * 0.72,
             strip_h,
-            9.3 * s,
+            9.5 * s,
             true,
             pal.text_secondary,
             Some(pal.text_shadow),
@@ -754,9 +854,9 @@ unsafe fn render_calendar_view(
             &cnt.to_string(),
             mx + 4.0 * s,
             cur_y,
-            m_w - 10.0 * s,
+            m_w - 11.0 * s,
             strip_h,
-            11.0 * s,
+            11.2 * s,
             true,
             val_color,
             Some(pal.text_shadow),
@@ -772,9 +872,8 @@ unsafe fn render_calendar_view(
             action: act,
         });
     }
-    cur_y += strip_h + 4.0 * s;
+    cur_y += strip_h + 5.0 * s;
 
-    // Optional slim status banner
     if !input.status_banner.is_empty() {
         let bh = 18.0 * s;
         fill_round_rect(
@@ -806,7 +905,7 @@ unsafe fn render_calendar_view(
     }
 
     // 3. Calendar card container
-    let card_h = (fh - cur_y - pad_y).max(120.0 * s);
+    let card_h = (section_h - cur_y - 6.0 * s).max(120.0 * s);
     fill_round_rect(g, pad_x, cur_y, inner_w, card_h, 9.0 * s, pal.card_fill);
     stroke_round_rect(g, pad_x, cur_y, inner_w, card_h, 9.0 * s, pal.border_subtle, 1.0);
 
@@ -814,7 +913,7 @@ unsafe fn render_calendar_view(
     let cp_y = cur_y + 5.0 * s;
     let cw = inner_w - 12.0 * s;
 
-    // Month nav row (22px)
+    // Month nav row:  ‹   THÁNG 12/2026        [ Hôm nay ]  ›
     let nav_h = 22.0 * s;
     let nbtn = 22.0 * s;
     let hov_prev = hover == Some(&HitAction::PrevMonth);
@@ -845,24 +944,6 @@ unsafe fn render_calendar_view(
         action: HitAction::PrevMonth,
     });
 
-    let month_title = format!("THÁNG {:02}/{}", input.current_month, input.current_year);
-    draw_text(
-        g,
-        family,
-        &month_title,
-        cp_x + nbtn,
-        cp_y,
-        (cw - nbtn * 2.0 - 28.0 * s).max(40.0),
-        nav_h,
-        11.5 * s,
-        true,
-        pal.text_primary,
-        Some(pal.text_shadow),
-        ALIGN_CENTER,
-        ALIGN_CENTER,
-        false,
-    );
-
     let next_x = cp_x + cw - nbtn;
     let hov_next = hover == Some(&HitAction::NextMonth);
     if hov_next {
@@ -892,8 +973,8 @@ unsafe fn render_calendar_view(
         action: HitAction::NextMonth,
     });
 
-    let hn_w = 24.0 * s;
-    let hn_x = next_x - hn_w - 3.0 * s;
+    let hn_w = 52.0 * s;
+    let hn_x = next_x - hn_w - 4.0 * s;
     let hov_hn = hover == Some(&HitAction::Today);
     fill_round_rect(
         g,
@@ -917,12 +998,12 @@ unsafe fn render_calendar_view(
     draw_text(
         g,
         family,
-        "HN",
+        "Hôm nay",
         hn_x,
         cp_y + 1.0 * s,
         hn_w,
         nav_h - 2.0 * s,
-        9.0 * s,
+        9.4 * s,
         true,
         if hov_hn { pal.accent } else { pal.text_primary },
         Some(pal.text_shadow),
@@ -938,9 +1019,30 @@ unsafe fn render_calendar_view(
         action: HitAction::Today,
     });
 
-    // Weekday row (15px)
-    let wd_y = cp_y + nav_h + 2.0 * s;
-    let wd_h = 14.0 * s;
+    // Month label gets full crisp space between `‹` and `Hôm nay` with ZERO clipping
+    let month_title = format!("THÁNG {:02}/{}", input.current_month, input.current_year);
+    let m_x = cp_x + nbtn + 4.0 * s;
+    let m_w = (hn_x - m_x - 4.0 * s).max(80.0 * s);
+    draw_text(
+        g,
+        family,
+        &month_title,
+        m_x,
+        cp_y,
+        m_w,
+        nav_h,
+        11.6 * s,
+        true,
+        pal.text_primary,
+        Some(pal.text_shadow),
+        ALIGN_NEAR,
+        ALIGN_CENTER,
+        false,
+    );
+
+    // Weekday row
+    let wd_y = cp_y + nav_h + 3.0 * s;
+    let wd_h = 15.0 * s;
     let col_w = cw / 7.0;
     let weekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
     for (i, label) in weekdays.iter().enumerate() {
@@ -957,7 +1059,7 @@ unsafe fn render_calendar_view(
             wd_y,
             col_w,
             wd_h,
-            9.2 * s,
+            9.4 * s,
             true,
             col,
             Some(pal.text_shadow),
@@ -971,31 +1073,31 @@ unsafe fn render_calendar_view(
     GdipCreatePen1(pal.border_subtle, 1.0, UNIT_PIXEL, &mut sep_pen);
     GdipDrawLine(g, sep_pen, cp_x, wd_y + wd_h + 1.5 * s, cp_x + cw, wd_y + wd_h + 1.5 * s);
 
-    // Legend row at bottom of card (15px)
-    let leg_h = 15.0 * s;
+    // Bottom legend bar — full unabbreviated Vietnamese text!
+    let leg_h = 16.0 * s;
     let leg_y = cur_y + card_h - leg_h - 3.5 * s;
     GdipDrawLine(g, sep_pen, cp_x, leg_y - 2.0 * s, cp_x + cw, leg_y - 2.0 * s);
     GdipDeletePen(sep_pen);
 
-    let leg_items = [
-        ("Quá hạn", pal.overdue),
-        ("≤ 7n", pal.urgent),
-        ("Chờ", pal.pending),
-        ("Xong", pal.done),
+    let leg_items: [(&str, u32, f32); 4] = [
+        ("Quá hạn", pal.overdue, 0.27),
+        ("≤ 7 ngày", pal.urgent, 0.29),
+        ("Chờ", pal.pending, 0.21),
+        ("Xong", pal.done, 0.23),
     ];
-    let item_w = cw / 4.0;
-    for (i, (label, dot_col)) in leg_items.iter().enumerate() {
-        let lx = cp_x + i as f32 * item_w + 4.0 * s;
-        fill_round_rect(g, lx, leg_y + 4.5 * s, 6.0 * s, 6.0 * s, 2.0 * s, *dot_col);
+    let mut lx = cp_x + 4.0 * s;
+    for (label, dot_col, frac) in leg_items {
+        let slot_w = (cw - 8.0 * s) * frac;
+        fill_round_rect(g, lx, leg_y + 4.8 * s, 6.2 * s, 6.2 * s, 2.0 * s, dot_col);
         draw_text(
             g,
             family,
             label,
-            lx + 9.0 * s,
+            lx + 9.2 * s,
             leg_y,
-            item_w - 9.0 * s,
+            (slot_w - 9.2 * s).max(16.0 * s),
             leg_h,
-            8.8 * s,
+            9.2 * s,
             false,
             pal.text_muted,
             Some(pal.text_shadow),
@@ -1003,9 +1105,10 @@ unsafe fn render_calendar_view(
             ALIGN_CENTER,
             false,
         );
+        lx += slot_w;
     }
 
-    // Calendar day grid (5 or 6 rows)
+    // Calendar day grid
     let grid_y = wd_y + wd_h + 4.0 * s;
     let grid_h = (leg_y - 4.0 * s - grid_y).max(60.0 * s);
     let cells = build_month_cells(input.current_year, input.current_month, input.reports);
@@ -1021,7 +1124,7 @@ unsafe fn render_calendar_view(
         let ch_cell = row_h - 2.0 * s;
 
         let act = HitAction::SelectDay(cell.date_iso.clone());
-        let is_selected = cell.date_iso == input.selected_date_iso;
+        let is_selected = cell.date_iso == input.selected_date_iso && input.list_mode == ListMode::Day;
         let is_hov = hover == Some(&act);
 
         if is_selected {
@@ -1051,7 +1154,7 @@ unsafe fn render_calendar_view(
             cy + 0.5 * s,
             cw_cell,
             num_h,
-            10.8 * s,
+            11.0 * s,
             cell.is_today || cell.status.is_some(),
             num_col,
             Some(pal.text_shadow),
@@ -1062,10 +1165,10 @@ unsafe fn render_calendar_view(
 
         if let Some(st) = cell.status {
             let bar_col = tag_color(pal, st);
-            let bar_w = if cell.report_count > 1 { 11.0 * s } else { 14.0 * s };
+            let bar_w = if cell.report_count > 1 { 12.0 * s } else { 15.0 * s };
             let bar_h = 3.0 * s;
             let bar_x = if cell.report_count > 1 {
-                cx + (cw_cell - bar_w - 8.0 * s) * 0.5
+                cx + (cw_cell - bar_w - 9.0 * s) * 0.5
             } else {
                 cx + (cw_cell - bar_w) * 0.5
             };
@@ -1076,11 +1179,11 @@ unsafe fn render_calendar_view(
                     g,
                     family,
                     &cell.report_count.to_string(),
-                    bar_x + bar_w + 1.0 * s,
+                    bar_x + bar_w + 1.5 * s,
                     bar_y - 3.0 * s,
-                    10.0 * s,
+                    11.0 * s,
                     8.5 * s,
-                    7.6 * s,
+                    7.8 * s,
                     true,
                     pal.text_secondary,
                     Some(pal.text_shadow),
@@ -1101,72 +1204,41 @@ unsafe fn render_calendar_view(
     }
 }
 
-unsafe fn render_list_view(
+#[allow(clippy::too_many_arguments)]
+unsafe fn render_bottom_list(
     g: *mut GpGraphics,
     family: *const GpFontFamily,
     pal: &Palette,
     input: &RenderInput,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
     hits: &mut Vec<HitRegion>,
 ) -> f32 {
     let s = input.scale;
-    let fw = input.width as f32;
-    let fh = input.height as f32;
-    let rad = 12.0 * s;
-    fill_round_rect(g, 0.5, 0.5, fw - 1.0, fh - 1.0, rad, pal.drawer_fill);
-    stroke_round_rect(g, 0.5, 0.5, fw - 1.0, fh - 1.0, rad, pal.border_subtle, 1.0);
+    fill_round_rect(g, x, y, w, h, 9.0 * s, pal.panel_fill);
+    stroke_round_rect(g, x, y, w, h, 9.0 * s, pal.border_subtle, 1.0);
 
-    let pad = 9.0 * s;
-    let hdr_h = 34.0 * s;
-    let back_sz = 22.0 * s;
-    let back_act = HitAction::BackToCalendar;
-    let hov_back = input.hover_action == Some(&back_act);
-    fill_round_rect(
-        g,
-        pad,
-        7.0 * s,
-        back_sz,
-        back_sz,
-        6.0 * s,
-        if hov_back { pal.card_hover } else { pal.card_fill },
-    );
-    draw_text(
-        g,
-        family,
-        "‹",
-        pad,
-        5.5 * s,
-        back_sz,
-        back_sz,
-        15.0 * s,
-        true,
-        pal.text_primary,
-        None,
-        ALIGN_CENTER,
-        ALIGN_CENTER,
-        false,
-    );
-    hits.push(HitRegion {
-        x: pad,
-        y: 7.0 * s,
-        w: back_sz,
-        h: back_sz,
-        action: back_act,
-    });
+    let pad = 8.0 * s;
+    let hdr_h = 24.0 * s;
 
     let title = match input.list_mode {
         ListMode::Overdue => "Báo cáo quá hạn".to_string(),
         ListMode::Urgent => "Sắp đến hạn (≤ 7 ngày)".to_string(),
-        ListMode::Month => format!("Chờ nộp T{:02}/{}", input.current_month, input.current_year),
+        ListMode::Month => format!("Chờ nộp Tháng {:02}/{}", input.current_month, input.current_year),
         ListMode::Day => format!("Ngày {}", display_date(input.selected_date_iso)),
     };
+
+    let tw = measure_text_width(g, family, &title, 11.2 * s, true) + 6.0 * s;
     draw_text(
         g,
         family,
         &title,
-        pad + back_sz + 7.0 * s,
-        5.0 * s,
-        fw - pad * 2.0 - back_sz - 10.0 * s,
-        16.0 * s,
+        x + pad,
+        y + 3.0 * s,
+        tw.min(w - 92.0 * s),
+        hdr_h,
         11.2 * s,
         true,
         pal.text_primary,
@@ -1175,15 +1247,17 @@ unsafe fn render_list_view(
         ALIGN_CENTER,
         false,
     );
+
+    let count_str = format!("{} báo cáo", input.list_indices.len());
     draw_text(
         g,
         family,
-        &format!("{} báo cáo", input.list_indices.len()),
-        pad + back_sz + 7.0 * s,
-        19.5 * s,
-        fw - pad * 2.0 - back_sz - 10.0 * s,
-        13.0 * s,
-        9.2 * s,
+        &count_str,
+        x + pad + tw.min(w - 92.0 * s),
+        y + 3.0 * s,
+        90.0 * s,
+        hdr_h,
+        9.6 * s,
         false,
         pal.text_muted,
         None,
@@ -1192,37 +1266,94 @@ unsafe fn render_list_view(
         false,
     );
 
-    let mut sep_pen: *mut GpPen = null_mut();
-    GdipCreatePen1(pal.border_subtle, 1.0, UNIT_PIXEL, &mut sep_pen);
-    GdipDrawLine(g, sep_pen, 0.0, hdr_h, fw, hdr_h);
-    GdipDeletePen(sep_pen);
+    // Close button `×`
+    let close_sz = 19.0 * s;
+    let close_x = x + w - pad - close_sz;
+    let close_y = y + 5.5 * s;
+    let close_act = HitAction::ClosePanel;
+    let hov_close = input.hover_action == Some(&close_act);
+    if hov_close {
+        fill_round_rect(g, close_x, close_y, close_sz, close_sz, 5.0 * s, pal.card_hover);
+    }
+    draw_text(
+        g,
+        family,
+        "×",
+        close_x,
+        close_y - 1.0 * s,
+        close_sz,
+        close_sz,
+        13.5 * s,
+        true,
+        if hov_close { pal.text_primary } else { pal.text_muted },
+        None,
+        ALIGN_CENTER,
+        ALIGN_CENTER,
+        false,
+    );
+    hits.push(HitRegion {
+        x: close_x,
+        y: close_y,
+        w: close_sz,
+        h: close_sz,
+        action: close_act,
+    });
 
-    let body_y = hdr_h + 6.0 * s;
-    let body_h = (fh - body_y - 6.0 * s).max(40.0 * s);
-    let card_w = fw - pad * 2.0;
+    let body_y = y + hdr_h + 5.0 * s;
+    let body_h = (y + h - body_y - 8.0 * s).max(40.0 * s);
+    let card_w = w - pad * 2.0;
 
     if input.list_indices.is_empty() {
-        let box_h = 84.0 * s;
-        let by = body_y + (body_h - box_h) * 0.5;
-        fill_round_rect(g, pad, by, card_w, box_h, 8.0 * s, pal.card_fill);
-        stroke_round_rect(g, pad, by, card_w, box_h, 8.0 * s, pal.border_subtle, 1.0);
+        // Dashed rounded empty card matching Image 3 closely
+        stroke_round_rect_dashed(g, x + pad, body_y, card_w, body_h, 8.0 * s, pal.empty_border, 1.0);
         let msg = if input.config.web_app_url.is_empty() && input.reports.is_empty() {
-            "Chưa kết nối QLVB PRO"
+            "Chưa kết nối dữ liệu QLVB PRO"
         } else {
             "Không có lịch báo cáo"
         };
         let sub = if input.config.web_app_url.is_empty() && input.reports.is_empty() {
             "Bấm biểu tượng cài đặt để dán mã QLVB_SYNC_V1:..."
         } else {
-            "Chọn ngày có vạch màu trên lịch để xem danh sách."
+            "Chọn các ngày có vạch màu trên lịch để xem danh sách báo cáo."
         };
-        draw_text(g, family, msg, pad + 8.0 * s, by + 16.0 * s, card_w - 16.0 * s, 18.0 * s, 11.0 * s, true, pal.text_primary, None, ALIGN_CENTER, ALIGN_CENTER, false);
-        draw_text(g, family, sub, pad + 10.0 * s, by + 38.0 * s, card_w - 20.0 * s, 32.0 * s, 9.5 * s, false, pal.text_muted, None, ALIGN_CENTER, ALIGN_NEAR, true);
+        let mid_y = body_y + (body_h - 52.0 * s) * 0.5;
+        draw_text(
+            g,
+            family,
+            msg,
+            x + pad + 10.0 * s,
+            mid_y,
+            card_w - 20.0 * s,
+            18.0 * s,
+            11.0 * s,
+            true,
+            pal.text_primary,
+            None,
+            ALIGN_CENTER,
+            ALIGN_CENTER,
+            false,
+        );
+        draw_text(
+            g,
+            family,
+            sub,
+            x + pad + 16.0 * s,
+            mid_y + 20.0 * s,
+            card_w - 32.0 * s,
+            34.0 * s,
+            9.6 * s,
+            false,
+            pal.text_muted,
+            None,
+            ALIGN_CENTER,
+            ALIGN_NEAR,
+            true,
+        );
         return 0.0;
     }
 
-    GdipSetClipRect(g, 0.0, body_y, fw, body_h, COMBINE_MODE_REPLACE);
-    let card_h = 54.0 * s;
+    GdipSetClipRect(g, x, body_y, w, body_h, COMBINE_MODE_REPLACE);
+    let card_h = 50.0 * s;
     let gap = 5.0 * s;
     let total_content_h = input.list_indices.len() as f32 * (card_h + gap) - gap;
     let max_scroll = (total_content_h - body_h).max(0.0);
@@ -1240,7 +1371,7 @@ unsafe fn render_list_view(
         let is_hov = input.hover_action == Some(&act);
         fill_round_rect(
             g,
-            pad,
+            x + pad,
             cy,
             card_w,
             card_h,
@@ -1249,7 +1380,7 @@ unsafe fn render_list_view(
         );
         stroke_round_rect(
             g,
-            pad,
+            x + pad,
             cy,
             card_w,
             card_h,
@@ -1259,15 +1390,15 @@ unsafe fn render_list_view(
         );
 
         let tc = tag_color(pal, rep.tag);
-        draw_text(g, family, &rep.doc_code, pad + 7.0 * s, cy + 5.0 * s, card_w * 0.56, 15.0 * s, 10.2 * s, true, pal.text_primary, None, ALIGN_NEAR, ALIGN_CENTER, false);
-        draw_text(g, family, &rep.count_label, pad + card_w * 0.52, cy + 5.0 * s, card_w * 0.48 - 7.0 * s, 15.0 * s, 9.2 * s, true, tc, None, ALIGN_FAR, ALIGN_CENTER, false);
+        draw_text(g, family, &rep.doc_code, x + pad + 7.0 * s, cy + 4.0 * s, card_w * 0.56, 14.0 * s, 10.2 * s, true, pal.text_primary, None, ALIGN_NEAR, ALIGN_CENTER, false);
+        draw_text(g, family, &rep.count_label, x + pad + card_w * 0.52, cy + 4.0 * s, card_w * 0.48 - 7.0 * s, 14.0 * s, 9.2 * s, true, tc, None, ALIGN_FAR, ALIGN_CENTER, false);
 
         let summary = if rep.doc.summary.is_empty() {
             "(Không có trích yếu)"
         } else {
             &rep.doc.summary
         };
-        draw_text(g, family, summary, pad + 7.0 * s, cy + 21.0 * s, card_w - 14.0 * s, 17.0 * s, 9.8 * s, false, pal.text_secondary, None, ALIGN_NEAR, ALIGN_NEAR, false);
+        draw_text(g, family, summary, x + pad + 7.0 * s, cy + 19.0 * s, card_w - 14.0 * s, 15.0 * s, 9.6 * s, false, pal.text_secondary, None, ALIGN_NEAR, ALIGN_CENTER, false);
 
         let agency = if rep.doc.agency.is_empty() { "Chưa rõ cơ quan" } else { &rep.doc.agency };
         let right_meta = if input.list_mode == ListMode::Day {
@@ -1275,14 +1406,14 @@ unsafe fn render_list_view(
         } else {
             format!("{} · {}", display_date(&rep.due_date), rep.kind)
         };
-        draw_text(g, family, agency, pad + 7.0 * s, cy + 37.5 * s, card_w * 0.52, 13.0 * s, 8.8 * s, false, pal.text_muted, None, ALIGN_NEAR, ALIGN_CENTER, false);
-        draw_text(g, family, &right_meta, pad + card_w * 0.48, cy + 37.5 * s, card_w * 0.52 - 7.0 * s, 13.0 * s, 8.8 * s, false, pal.text_muted, None, ALIGN_FAR, ALIGN_CENTER, false);
+        draw_text(g, family, agency, x + pad + 7.0 * s, cy + 34.0 * s, card_w * 0.52, 13.0 * s, 8.8 * s, false, pal.text_muted, None, ALIGN_NEAR, ALIGN_CENTER, false);
+        draw_text(g, family, &right_meta, x + pad + card_w * 0.48, cy + 34.0 * s, card_w * 0.52 - 7.0 * s, 13.0 * s, 8.8 * s, false, pal.text_muted, None, ALIGN_FAR, ALIGN_CENTER, false);
 
         let hit_top = cy.max(body_y);
         let hit_bot = (cy + card_h).min(body_y + body_h);
         if hit_bot > hit_top {
             hits.push(HitRegion {
-                x: pad,
+                x: x + pad,
                 y: hit_top,
                 w: card_w,
                 h: hit_bot - hit_top,
@@ -1292,88 +1423,73 @@ unsafe fn render_list_view(
     }
 
     GdipResetClip(g);
-    draw_scrollbar(g, fw - 4.5 * s, body_y, body_h, scroll, max_scroll, total_content_h, pal, s);
+    draw_scrollbar(g, x + w - 4.5 * s, body_y, body_h, scroll, max_scroll, total_content_h, pal, s);
     max_scroll
 }
 
-unsafe fn render_detail_view(
+#[allow(clippy::too_many_arguments)]
+unsafe fn render_bottom_detail(
     g: *mut GpGraphics,
     family: *const GpFontFamily,
     pal: &Palette,
     input: &RenderInput,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
     hits: &mut Vec<HitRegion>,
 ) -> f32 {
     let s = input.scale;
-    let fw = input.width as f32;
-    let fh = input.height as f32;
-    let rad = 12.0 * s;
-    fill_round_rect(g, 0.5, 0.5, fw - 1.0, fh - 1.0, rad, pal.drawer_fill);
-    stroke_round_rect(g, 0.5, 0.5, fw - 1.0, fh - 1.0, rad, pal.border_subtle, 1.0);
+    fill_round_rect(g, x, y, w, h, 9.0 * s, pal.panel_fill);
+    stroke_round_rect(g, x, y, w, h, 9.0 * s, pal.border_subtle, 1.0);
 
-    let pad = 9.0 * s;
-    let hdr_h = 34.0 * s;
-    let back_sz = 22.0 * s;
+    let pad = 8.0 * s;
+    let hdr_h = 28.0 * s;
+    let back_sz = 20.0 * s;
     let back_act = HitAction::BackToList;
     let hov_back = input.hover_action == Some(&back_act);
     fill_round_rect(
         g,
-        pad,
-        7.0 * s,
+        x + pad,
+        y + 5.0 * s,
         back_sz,
         back_sz,
-        6.0 * s,
+        5.0 * s,
         if hov_back { pal.card_hover } else { pal.card_fill },
     );
-    draw_text(g, family, "‹", pad, 5.5 * s, back_sz, back_sz, 15.0 * s, true, pal.text_primary, None, ALIGN_CENTER, ALIGN_CENTER, false);
+    draw_text(g, family, "‹", x + pad, y + 3.5 * s, back_sz, back_sz, 14.0 * s, true, pal.text_primary, None, ALIGN_CENTER, ALIGN_CENTER, false);
     hits.push(HitRegion {
-        x: pad,
-        y: 7.0 * s,
+        x: x + pad,
+        y: y + 5.0 * s,
         w: back_sz,
         h: back_sz,
         action: back_act,
+    });
+
+    let close_sz = 19.0 * s;
+    let close_x = x + w - pad - close_sz;
+    let close_y = y + 5.5 * s;
+    let close_act = HitAction::ClosePanel;
+    let hov_close = input.hover_action == Some(&close_act);
+    if hov_close {
+        fill_round_rect(g, close_x, close_y, close_sz, close_sz, 5.0 * s, pal.card_hover);
+    }
+    draw_text(g, family, "×", close_x, close_y - 1.0 * s, close_sz, close_sz, 13.5 * s, true, if hov_close { pal.text_primary } else { pal.text_muted }, None, ALIGN_CENTER, ALIGN_CENTER, false);
+    hits.push(HitRegion {
+        x: close_x,
+        y: close_y,
+        w: close_sz,
+        h: close_sz,
+        action: close_act,
     });
 
     let Some(rep) = input.selected_report_idx.and_then(|i| input.reports.get(i)) else {
         return 0.0;
     };
     let tc = tag_color(pal, rep.tag);
-    draw_text(
-        g,
-        family,
-        &format!("{} · {}", rep.kind, rep.count_label),
-        pad + back_sz + 7.0 * s,
-        4.5 * s,
-        fw - pad * 2.0 - back_sz - 10.0 * s,
-        13.0 * s,
-        9.0 * s,
-        true,
-        tc,
-        None,
-        ALIGN_NEAR,
-        ALIGN_CENTER,
-        false,
-    );
-    draw_text(
-        g,
-        family,
-        &rep.doc_code,
-        pad + back_sz + 7.0 * s,
-        17.0 * s,
-        fw - pad * 2.0 - back_sz - 10.0 * s,
-        15.0 * s,
-        11.2 * s,
-        true,
-        pal.text_primary,
-        None,
-        ALIGN_NEAR,
-        ALIGN_CENTER,
-        false,
-    );
-
-    let mut sep_pen: *mut GpPen = null_mut();
-    GdipCreatePen1(pal.border_subtle, 1.0, UNIT_PIXEL, &mut sep_pen);
-    GdipDrawLine(g, sep_pen, 0.0, hdr_h, fw, hdr_h);
-    GdipDeletePen(sep_pen);
+    let title_w = (close_x - (x + pad + back_sz + 8.0 * s)).max(60.0 * s);
+    draw_text(g, family, &format!("{} · {}", rep.kind, rep.count_label), x + pad + back_sz + 6.0 * s, y + 3.0 * s, title_w, 12.0 * s, 8.6 * s, true, tc, None, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_text(g, family, &rep.doc_code, x + pad + back_sz + 6.0 * s, y + 14.5 * s, title_w, 14.0 * s, 10.6 * s, true, pal.text_primary, None, ALIGN_NEAR, ALIGN_CENTER, false);
 
     let mut fields: Vec<(&str, String)> = vec![
         ("HẠN BÁO CÁO", rep.display_due.clone()),
@@ -1405,16 +1521,16 @@ unsafe fn render_detail_view(
         fields.push(("GHI CHÚ KỲ BÁO CÁO", rep.notes.clone()));
     }
 
-    let body_y = hdr_h + 6.0 * s;
-    let body_h = (fh - body_y - 6.0 * s).max(40.0 * s);
-    let card_w = fw - pad * 2.0;
+    let body_y = y + hdr_h + 4.0 * s;
+    let body_h = (y + h - body_y - 7.0 * s).max(36.0 * s);
+    let card_w = w - pad * 2.0;
 
     let mut heights = Vec::with_capacity(fields.len());
     let mut total_h = 0.0f32;
-    let gap = 5.0 * s;
+    let gap = 4.0 * s;
     for (_, val) in &fields {
-        let vh = measure_text_height(g, family, val, card_w - 14.0 * s, 10.2 * s, false);
-        let box_h = 16.0 * s + vh + 7.0 * s;
+        let vh = measure_text_height(g, family, val, card_w - 14.0 * s, 9.8 * s, false);
+        let box_h = 15.0 * s + vh + 6.0 * s;
         heights.push(box_h);
         total_h += box_h + gap;
     }
@@ -1422,20 +1538,24 @@ unsafe fn render_detail_view(
     let max_scroll = (total_h - body_h).max(0.0);
     let scroll = input.scroll_y.clamp(0.0, max_scroll);
 
-    GdipSetClipRect(g, 0.0, body_y, fw, body_h, COMBINE_MODE_REPLACE);
-    let mut y = body_y - scroll;
+    GdipSetClipRect(g, x, body_y, w, body_h, COMBINE_MODE_REPLACE);
+    let mut fy = body_y - scroll;
     for ((lbl, val), box_h) in fields.iter().zip(heights.iter()) {
-        if y + box_h >= body_y && y <= body_y + body_h {
-            fill_round_rect(g, pad, y, card_w, *box_h, 6.0 * s, pal.card_fill);
-            stroke_round_rect(g, pad, y, card_w, *box_h, 6.0 * s, pal.border_subtle, 1.0);
-            draw_text(g, family, lbl, pad + 7.0 * s, y + 4.0 * s, card_w - 14.0 * s, 11.0 * s, 8.2 * s, true, pal.text_muted, None, ALIGN_NEAR, ALIGN_CENTER, false);
-            draw_text(g, family, val, pad + 7.0 * s, y + 16.0 * s, card_w - 14.0 * s, *box_h - 19.0 * s, 10.2 * s, false, pal.text_primary, None, ALIGN_NEAR, ALIGN_NEAR, true);
+        if fy + box_h >= body_y && fy <= body_y + body_h {
+            fill_round_rect(g, x + pad, fy, card_w, *box_h, 6.0 * s, pal.card_fill);
+            stroke_round_rect(g, x + pad, fy, card_w, *box_h, 6.0 * s, pal.border_subtle, 1.0);
+            draw_text(g, family, lbl, x + pad + 7.0 * s, fy + 3.5 * s, card_w - 14.0 * s, 10.5 * s, 8.0 * s, true, pal.text_muted, None, ALIGN_NEAR, ALIGN_CENTER, false);
+            draw_text(g, family, val, x + pad + 7.0 * s, fy + 14.5 * s, card_w - 14.0 * s, *box_h - 17.5 * s, 9.8 * s, false, pal.text_primary, None, ALIGN_NEAR, ALIGN_NEAR, true);
         }
-        y += box_h + gap;
+        fy += box_h + gap;
     }
     GdipResetClip(g);
-    draw_scrollbar(g, fw - 4.5 * s, body_y, body_h, scroll, max_scroll, total_h, pal, s);
+    draw_scrollbar(g, x + w - 4.5 * s, body_y, body_h, scroll, max_scroll, total_content_or_h(total_h), pal, s);
     max_scroll
+}
+
+fn total_content_or_h(v: f32) -> f32 {
+    v
 }
 
 unsafe fn draw_scrollbar(

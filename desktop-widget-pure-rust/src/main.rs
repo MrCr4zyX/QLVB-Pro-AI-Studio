@@ -13,7 +13,7 @@ use desktop_pin::{
     try_acquire_single_instance,
 };
 use model::{build_enriched_reports, today_iso, today_local_date, EnrichedReport, ReportTag};
-use render::{render_widget, GdiPlusGuard, HitAction, HitRegion, ListMode, RenderInput, ViewMode};
+use render::{render_widget, BottomPanel, GdiPlusGuard, HitAction, HitRegion, ListMode, RenderInput};
 use serde_json::Value;
 use settings_win::{
     open_settings_dialog, set_settings_status, take_pending_interval, take_pending_sync_creds,
@@ -60,8 +60,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-const DEFAULT_LOGICAL_W: f32 = 302.0; // ~8 cm at 96 DPI
-const DEFAULT_LOGICAL_H: f32 = 265.0; // ~7 cm at 96 DPI
+const DEFAULT_LOGICAL_W: f32 = 332.0; // comfortable width so "THÁNG 12/2026", "Hôm nay", "≤ 7 ngày" never clip
+const CALENDAR_LOGICAL_H: f32 = 278.0; // compact calendar face at top
+const PANEL_EXTRA_LOGICAL_H: f32 = 148.0; // docked report list/detail panel directly below calendar
 
 const WM_APP_TRAY: u32 = WM_APP + 1;
 const WM_APP_SYNC_DONE: u32 = WM_APP + 2;
@@ -101,10 +102,12 @@ struct WidgetApp {
     hwnd: HWND,
     hinst: HINSTANCE,
     scale: f32,
+    calendar_height: f32,
     width: u32,
     height: u32,
     win_x: i32,
     win_y: i32,
+    base_win_y: i32,
     config: WidgetConfig,
     raw_sheet_data: Option<Value>,
     reports: Vec<EnrichedReport>,
@@ -113,7 +116,7 @@ struct WidgetApp {
     current_year: i32,
     current_month: u32,
     selected_date_iso: String,
-    view_mode: ViewMode,
+    bottom_panel: BottomPanel,
     list_mode: ListMode,
     scroll_y: f32,
     max_scroll: f32,
@@ -158,10 +161,12 @@ impl WidgetApp {
             hwnd,
             hinst,
             scale,
+            calendar_height: (CALENDAR_LOGICAL_H * scale).round(),
             width: w,
             height: h,
             win_x: x,
             win_y: y,
+            base_win_y: y,
             config: cfg,
             raw_sheet_data,
             reports,
@@ -170,7 +175,7 @@ impl WidgetApp {
             current_year: today.year(),
             current_month: today.month(),
             selected_date_iso: today_iso(),
-            view_mode: ViewMode::Calendar,
+            bottom_panel: BottomPanel::Closed,
             list_mode: ListMode::Day,
             scroll_y: 0.0,
             max_scroll: 0.0,
@@ -238,6 +243,7 @@ impl WidgetApp {
         let input = RenderInput {
             width: self.width,
             height: self.height,
+            calendar_height: self.calendar_height,
             scale: self.scale,
             config: &self.config,
             reports: &self.reports,
@@ -246,7 +252,7 @@ impl WidgetApp {
             current_year: self.current_year,
             current_month: self.current_month,
             selected_date_iso: &self.selected_date_iso,
-            view_mode: self.view_mode,
+            bottom_panel: self.bottom_panel,
             list_mode: self.list_mode,
             scroll_y: self.scroll_y,
             syncing: self.syncing,
@@ -388,7 +394,12 @@ impl WidgetApp {
 
         let hwnd_raw = self.hwnd as isize;
         thread::spawn(move || {
-            let res = pull_from_google_sheet(&url, &secret);
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                pull_from_google_sheet(&url, &secret)
+            }))
+            .unwrap_or_else(|_| {
+                Err("Lỗi nội bộ khi kết nối đồng bộ. Vui lòng kiểm tra mã cài nhanh.".to_string())
+            });
             if let Ok(mut guard) = sync_slot().lock() {
                 *guard = Some((url, secret, res));
             }
@@ -431,7 +442,7 @@ impl WidgetApp {
             parts.push(format!("{} quá hạn", overdue.len()));
         }
         if !urgent.is_empty() {
-            parts.push(format!("{} sắp đến hạn ≤7n", urgent.len()));
+            parts.push(format!("{} sắp đến hạn ≤ 7 ngày", urgent.len()));
         }
         let first = overdue.first().or_else(|| urgent.first()).unwrap();
         let body = format!("{}. Ưu tiên: {} ({}).", parts.join(", "), first.doc_code, first.count_label);
@@ -466,7 +477,7 @@ impl WidgetApp {
             } else {
                 hicon
             };
-            copy_wide_fixed(&mut nid.szTip, "QLVB PRO — Lịch Báo Cáo Desktop (Thuần Rust)");
+            copy_wide_fixed(&mut nid.szTip, "QLVB Calendar — Lịch Báo Cáo Desktop (Thuần Rust)");
             if Shell_NotifyIconW(NIM_ADD, &nid) != 0 {
                 self.tray_added = true;
             }
@@ -487,10 +498,59 @@ impl WidgetApp {
         self.tray_added = false;
     }
 
+    fn sync_window_height(&mut self) {
+        let target_h = if self.bottom_panel == BottomPanel::Closed {
+            self.calendar_height.round() as u32
+        } else {
+            (self.calendar_height + PANEL_EXTRA_LOGICAL_H * self.scale).round() as u32
+        };
+
+        let mut target_y = self.base_win_y;
+        if self.bottom_panel != BottomPanel::Closed {
+            unsafe {
+                let hmon = MonitorFromPoint(
+                    POINT {
+                        x: self.win_x + 40,
+                        y: self.base_win_y + 40,
+                    },
+                    MONITOR_DEFAULTTONEAREST,
+                );
+                let mut info: MONITORINFO = std::mem::zeroed();
+                info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                if GetMonitorInfoW(hmon, &mut info) != 0 {
+                    let max_bottom = info.rcWork.bottom - 8;
+                    if target_y + target_h as i32 > max_bottom {
+                        target_y = (max_bottom - target_h as i32).max(info.rcWork.top + 8);
+                    }
+                }
+            }
+        }
+
+        if target_h != self.height || target_y != self.win_y {
+            self.height = target_h;
+            self.win_y = target_y;
+            let total = (self.width * self.height * 4) as usize;
+            self.canvas_bgra.resize(total, 0);
+            unsafe {
+                SetWindowPos(
+                    self.hwnd,
+                    null_mut(),
+                    self.win_x,
+                    self.win_y,
+                    self.width as i32,
+                    self.height as i32,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            self.wp_cache.invalidate_region();
+        }
+    }
+
     fn reset_position_top_right(&mut self) {
         let (x, y) = default_top_right_position(self.width, self.height);
         self.win_x = x;
         self.win_y = y;
+        self.base_win_y = y;
         self.config.window_x = Some(x);
         self.config.window_y = Some(y);
         let _ = save_config(&self.config);
@@ -508,36 +568,44 @@ impl WidgetApp {
         }
     }
 
-    fn handle_click_action(&mut self, action: HitAction) {
+    fn handle_click_action(&mut self, action: HitAction) -> Option<WidgetConfig> {
         match action {
-            HitAction::Sync => self.start_sync(None, None),
+            HitAction::Sync => {
+                if self.config.web_app_url.trim().is_empty() || self.config.secret.trim().is_empty() {
+                    return Some(self.config.clone());
+                }
+                self.start_sync(None, None);
+            }
             HitAction::ToggleLock => {
                 self.config.locked = !self.config.locked;
                 let _ = save_config(&self.config);
                 self.request_redraw();
             }
             HitAction::OpenSettings => {
-                open_settings_dialog(self.hwnd, &self.config);
+                return Some(self.config.clone());
             }
             HitAction::FilterOverdue => {
                 self.list_mode = ListMode::Overdue;
                 self.scroll_y = 0.0;
                 self.rebuild_list_indices();
-                self.view_mode = ViewMode::List;
+                self.bottom_panel = BottomPanel::List;
+                self.sync_window_height();
                 self.request_redraw();
             }
             HitAction::FilterUrgent => {
                 self.list_mode = ListMode::Urgent;
                 self.scroll_y = 0.0;
                 self.rebuild_list_indices();
-                self.view_mode = ViewMode::List;
+                self.bottom_panel = BottomPanel::List;
+                self.sync_window_height();
                 self.request_redraw();
             }
             HitAction::FilterMonth => {
                 self.list_mode = ListMode::Month;
                 self.scroll_y = 0.0;
                 self.rebuild_list_indices();
-                self.view_mode = ViewMode::List;
+                self.bottom_panel = BottomPanel::List;
+                self.sync_window_height();
                 self.request_redraw();
             }
             HitAction::PrevMonth => {
@@ -546,6 +614,9 @@ impl WidgetApp {
                     self.current_year -= 1;
                 } else {
                     self.current_month -= 1;
+                }
+                if self.bottom_panel == BottomPanel::List && self.list_mode == ListMode::Month {
+                    self.rebuild_list_indices();
                 }
                 self.request_redraw();
             }
@@ -556,6 +627,9 @@ impl WidgetApp {
                 } else {
                     self.current_month += 1;
                 }
+                if self.bottom_panel == BottomPanel::List && self.list_mode == ListMode::Month {
+                    self.rebuild_list_indices();
+                }
                 self.request_redraw();
             }
             HitAction::Today => {
@@ -563,6 +637,10 @@ impl WidgetApp {
                 self.current_year = d.year();
                 self.current_month = d.month();
                 self.selected_date_iso = today_iso();
+                if self.bottom_panel == BottomPanel::List && self.list_mode == ListMode::Day {
+                    self.scroll_y = 0.0;
+                    self.rebuild_list_indices();
+                }
                 self.request_redraw();
             }
             HitAction::SelectDay(iso) => {
@@ -577,69 +655,73 @@ impl WidgetApp {
                 self.list_mode = ListMode::Day;
                 self.scroll_y = 0.0;
                 self.rebuild_list_indices();
-                self.view_mode = ViewMode::List;
+                self.bottom_panel = BottomPanel::List;
+                self.sync_window_height();
                 self.request_redraw();
             }
-            HitAction::BackToCalendar => {
-                self.view_mode = ViewMode::Calendar;
+            HitAction::ClosePanel => {
+                self.bottom_panel = BottomPanel::Closed;
                 self.scroll_y = 0.0;
+                self.sync_window_height();
                 self.request_redraw();
             }
             HitAction::BackToList => {
-                self.view_mode = ViewMode::List;
+                self.bottom_panel = BottomPanel::List;
                 self.scroll_y = 0.0;
                 self.request_redraw();
             }
             HitAction::SelectReport(idx) => {
                 self.selected_report_idx = Some(idx);
                 self.scroll_y = 0.0;
-                self.view_mode = ViewMode::Detail;
+                self.bottom_panel = BottomPanel::Detail;
                 self.request_redraw();
             }
             HitAction::DragHeader => {}
         }
+        None
     }
 
-    fn show_context_menu(&self) {
-        unsafe {
-            let menu = CreatePopupMenu();
-            if menu.is_null() {
-                return;
-            }
-            let add = |id: usize, txt: &str| {
-                let w = to_wide_z(txt);
-                AppendMenuW(menu, MF_STRING, id, w.as_ptr());
-            };
-            add(TRAY_CMD_SHOW, "Hiện lịch trên Desktop");
-            add(TRAY_CMD_SYNC, "Đồng bộ Google Sheets ngay");
-            add(
-                TRAY_CMD_LOCK,
-                if self.config.locked {
-                    "Mở khóa kéo thả vị trí"
-                } else {
-                    "Khóa vị trí trên Desktop"
-                },
-            );
-            add(TRAY_CMD_RESET_POS, "Về góc phải màn hình (8×7 cm)");
-            add(TRAY_CMD_SETTINGS, "Cài đặt đồng bộ && kính mờ...");
-            AppendMenuW(menu, MF_SEPARATOR, 0, null());
-            add(TRAY_CMD_HIDE, "Tạm ẩn xuống khay");
-            add(TRAY_CMD_QUIT, "Thoát QLVB Widget");
+}
 
-            let mut pt = POINT { x: 0, y: 0 };
-            GetCursorPos(&mut pt);
-            SetForegroundWindow(self.hwnd);
-            TrackPopupMenu(
-                menu,
-                TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON,
-                pt.x,
-                pt.y,
-                0,
-                self.hwnd,
-                null(),
-            );
-            DestroyMenu(menu);
+fn show_context_menu(hwnd: HWND, locked: bool) {
+    unsafe {
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return;
         }
+        let add = |id: usize, txt: &str| {
+            let w = to_wide_z(txt);
+            AppendMenuW(menu, MF_STRING, id, w.as_ptr());
+        };
+        add(TRAY_CMD_SHOW, "Hiện lịch trên Desktop");
+        add(TRAY_CMD_SYNC, "Đồng bộ Google Sheets ngay");
+        add(
+            TRAY_CMD_LOCK,
+            if locked {
+                "Mở khóa kéo thả vị trí"
+            } else {
+                "Khóa vị trí trên Desktop"
+            },
+        );
+        add(TRAY_CMD_RESET_POS, "Về góc phải màn hình");
+        add(TRAY_CMD_SETTINGS, "Cài đặt đồng bộ && kính mờ...");
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        add(TRAY_CMD_HIDE, "Tạm ẩn xuống khay");
+        add(TRAY_CMD_QUIT, "Thoát QLVB Calendar");
+
+        let mut pt = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        SetForegroundWindow(hwnd);
+        TrackPopupMenu(
+            menu,
+            TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON,
+            pt.x,
+            pt.y,
+            0,
+            hwnd,
+            null(),
+        );
+        DestroyMenu(menu);
     }
 }
 
@@ -692,9 +774,11 @@ unsafe extern "system" fn main_wndproc(
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(hwnd, &mut ps);
             APP.with(|cell| {
-                if let Some(ref mut app) = *cell.borrow_mut() {
-                    if app.config.blur_mode != "wallpaper" {
-                        app.render_and_present(Some(hdc));
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ref mut app) = *guard {
+                        if app.config.blur_mode != "wallpaper" {
+                            app.render_and_present(Some(hdc));
+                        }
                     }
                 }
             });
@@ -705,43 +789,46 @@ unsafe extern "system" fn main_wndproc(
             let mx = (lparam & 0xFFFF) as i16 as i32;
             let my = ((lparam >> 16) & 0xFFFF) as i16 as i32;
             APP.with(|cell| {
-                if let Some(ref mut app) = *cell.borrow_mut() {
-                    if app.dragging {
-                        let mut cur = POINT { x: 0, y: 0 };
-                        GetCursorPos(&mut cur);
-                        let nx = app.drag_start_win.x + (cur.x - app.drag_start_cursor.x);
-                        let ny = app.drag_start_win.y + (cur.y - app.drag_start_cursor.y);
-                        if nx != app.win_x || ny != app.win_y {
-                            app.win_x = nx;
-                            app.win_y = ny;
-                            SetWindowPos(hwnd, null_mut(), nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                            if app.config.blur_mode == "wallpaper" {
-                                app.render_and_present(None);
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ref mut app) = *guard {
+                        if app.dragging {
+                            let mut cur = POINT { x: 0, y: 0 };
+                            GetCursorPos(&mut cur);
+                            let nx = app.drag_start_win.x + (cur.x - app.drag_start_cursor.x);
+                            let ny = app.drag_start_win.y + (cur.y - app.drag_start_cursor.y);
+                            if nx != app.win_x || ny != app.win_y {
+                                app.win_x = nx;
+                                app.win_y = ny;
+                                app.base_win_y = ny;
+                                SetWindowPos(hwnd, null_mut(), nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                                if app.config.blur_mode == "wallpaper" {
+                                    app.render_and_present(None);
+                                }
                             }
+                            return;
                         }
-                        return;
-                    }
 
-                    if !app.tracking_leave {
-                        let mut tme = TRACKMOUSEEVENT {
-                            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                            dwFlags: TME_LEAVE,
-                            hwndTrack: hwnd,
-                            dwHoverTime: 0,
-                        };
-                        TrackMouseEvent(&mut tme);
-                        app.tracking_leave = true;
-                    }
+                        if !app.tracking_leave {
+                            let mut tme = TRACKMOUSEEVENT {
+                                cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                                dwFlags: TME_LEAVE,
+                                hwndTrack: hwnd,
+                                dwHoverTime: 0,
+                            };
+                            TrackMouseEvent(&mut tme);
+                            app.tracking_leave = true;
+                        }
 
-                    let next_hover = app
-                        .hits
-                        .iter()
-                        .rev()
-                        .find(|r| r.contains(mx, my))
-                        .map(|r| r.action.clone());
-                    if next_hover != app.hover_action {
-                        app.hover_action = next_hover;
-                        app.request_redraw();
+                        let next_hover = app
+                            .hits
+                            .iter()
+                            .rev()
+                            .find(|r| r.contains(mx, my))
+                            .map(|r| r.action.clone());
+                        if next_hover != app.hover_action {
+                            app.hover_action = next_hover;
+                            app.request_redraw();
+                        }
                     }
                 }
             });
@@ -749,10 +836,12 @@ unsafe extern "system" fn main_wndproc(
         }
         WM_MOUSELEAVE => {
             APP.with(|cell| {
-                if let Some(ref mut app) = *cell.borrow_mut() {
-                    app.tracking_leave = false;
-                    if app.hover_action.take().is_some() {
-                        app.request_redraw();
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ref mut app) = *guard {
+                        app.tracking_leave = false;
+                        if app.hover_action.take().is_some() {
+                            app.request_redraw();
+                        }
                     }
                 }
             });
@@ -761,63 +850,77 @@ unsafe extern "system" fn main_wndproc(
         WM_LBUTTONDOWN => {
             let mx = (lparam & 0xFFFF) as i16 as i32;
             let my = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let open_cfg = APP.with(|cell| {
+                let Ok(mut guard) = cell.try_borrow_mut() else {
+                    return None;
+                };
+                let app = guard.as_mut()?;
+                let hit = app
+                    .hits
+                    .iter()
+                    .rev()
+                    .find(|r| r.contains(mx, my))
+                    .map(|r| r.action.clone());
+                if let Some(action) = hit {
+                    if action == HitAction::DragHeader {
+                        if !app.config.locked {
+                            let mut cur = POINT { x: 0, y: 0 };
+                            GetCursorPos(&mut cur);
+                            let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                            GetWindowRect(hwnd, &mut rc);
+                            app.dragging = true;
+                            app.drag_start_cursor = cur;
+                            app.drag_start_win = POINT { x: rc.left, y: rc.top };
+                            SetCapture(hwnd);
+                        }
+                    } else {
+                        return app.handle_click_action(action);
+                    }
+                }
+                None
+            });
+            if let Some(cfg) = open_cfg {
+                open_settings_dialog(hwnd, &cfg);
+            }
+            0
+        }
+        WM_LBUTTONUP => {
             APP.with(|cell| {
-                if let Some(ref mut app) = *cell.borrow_mut() {
-                    let hit = app
-                        .hits
-                        .iter()
-                        .rev()
-                        .find(|r| r.contains(mx, my))
-                        .map(|r| r.action.clone());
-                    if let Some(action) = hit {
-                        if action == HitAction::DragHeader {
-                            if !app.config.locked {
-                                let mut cur = POINT { x: 0, y: 0 };
-                                GetCursorPos(&mut cur);
-                                let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-                                GetWindowRect(hwnd, &mut rc);
-                                app.dragging = true;
-                                app.drag_start_cursor = cur;
-                                app.drag_start_win = POINT { x: rc.left, y: rc.top };
-                                SetCapture(hwnd);
-                            }
-                        } else {
-                            app.handle_click_action(action);
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ref mut app) = *guard {
+                        if app.dragging {
+                            app.dragging = false;
+                            app.base_win_y = app.win_y;
+                            ReleaseCapture();
+                            app.config.window_x = Some(app.win_x);
+                            app.config.window_y = Some(app.win_y);
+                            let _ = save_config(&app.config);
                         }
                     }
                 }
             });
             0
         }
-        WM_LBUTTONUP => {
-            APP.with(|cell| {
-                if let Some(ref mut app) = *cell.borrow_mut() {
-                    if app.dragging {
-                        app.dragging = false;
-                        ReleaseCapture();
-                        app.config.window_x = Some(app.win_x);
-                        app.config.window_y = Some(app.win_y);
-                        let _ = save_config(&app.config);
-                    }
-                }
-            });
-            0
-        }
         WM_RBUTTONUP => {
-            APP.with(|cell| {
-                if let Some(ref app) = *cell.borrow() {
-                    app.show_context_menu();
-                }
+            let locked = APP.with(|cell| {
+                cell.try_borrow()
+                    .ok()
+                    .and_then(|g| g.as_ref().map(|a| a.config.locked))
             });
+            if let Some(is_locked) = locked {
+                show_context_menu(hwnd, is_locked);
+            }
             0
         }
         WM_MOUSEWHEEL => {
             let delta = ((wparam >> 16) & 0xFFFF) as i16 as f32;
             APP.with(|cell| {
-                if let Some(ref mut app) = *cell.borrow_mut() {
-                    if app.view_mode != ViewMode::Calendar && app.max_scroll > 0.0 {
-                        app.scroll_y = (app.scroll_y - delta * 0.35 * app.scale).clamp(0.0, app.max_scroll);
-                        app.request_redraw();
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ref mut app) = *guard {
+                        if app.bottom_panel != BottomPanel::Closed && app.max_scroll > 0.0 {
+                            app.scroll_y = (app.scroll_y - delta * 0.35 * app.scale).clamp(0.0, app.max_scroll);
+                            app.request_redraw();
+                        }
                     }
                 }
             });
@@ -826,19 +929,22 @@ unsafe extern "system" fn main_wndproc(
         WM_KEYDOWN => {
             if wparam == VK_ESCAPE {
                 APP.with(|cell| {
-                    if let Some(ref mut app) = *cell.borrow_mut() {
-                        match app.view_mode {
-                            ViewMode::Detail => {
-                                app.view_mode = ViewMode::List;
-                                app.scroll_y = 0.0;
-                                app.request_redraw();
+                    if let Ok(mut guard) = cell.try_borrow_mut() {
+                        if let Some(ref mut app) = *guard {
+                            match app.bottom_panel {
+                                BottomPanel::Detail => {
+                                    app.bottom_panel = BottomPanel::List;
+                                    app.scroll_y = 0.0;
+                                    app.request_redraw();
+                                }
+                                BottomPanel::List => {
+                                    app.bottom_panel = BottomPanel::Closed;
+                                    app.scroll_y = 0.0;
+                                    app.sync_window_height();
+                                    app.request_redraw();
+                                }
+                                BottomPanel::Closed => {}
                             }
-                            ViewMode::List => {
-                                app.view_mode = ViewMode::Calendar;
-                                app.scroll_y = 0.0;
-                                app.request_redraw();
-                            }
-                            ViewMode::Calendar => {}
                         }
                     }
                 });
@@ -847,9 +953,11 @@ unsafe extern "system" fn main_wndproc(
         }
         WM_SETTINGCHANGE => {
             APP.with(|cell| {
-                if let Some(ref mut app) = *cell.borrow_mut() {
-                    app.wp_cache.invalidate_region();
-                    app.request_redraw();
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ref mut app) = *guard {
+                        app.wp_cache.invalidate_region();
+                        app.request_redraw();
+                    }
                 }
             });
             0
@@ -857,11 +965,14 @@ unsafe extern "system" fn main_wndproc(
         WM_APP_TRAY => {
             let ev = (lparam & 0xFFFF) as u32;
             if ev == WM_RBUTTONUP {
-                APP.with(|cell| {
-                    if let Some(ref app) = *cell.borrow() {
-                        app.show_context_menu();
-                    }
+                let locked = APP.with(|cell| {
+                    cell.try_borrow()
+                        .ok()
+                        .and_then(|g| g.as_ref().map(|a| a.config.locked))
                 });
+                if let Some(is_locked) = locked {
+                    show_context_menu(hwnd, is_locked);
+                }
             } else if ev == WM_LBUTTONUP {
                 set_user_hidden(false);
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -882,18 +993,29 @@ unsafe extern "system" fn main_wndproc(
                     ShowWindow(hwnd, SW_HIDE);
                 }
                 TRAY_CMD_SYNC => {
-                    APP.with(|cell| {
-                        if let Some(ref mut app) = *cell.borrow_mut() {
-                            app.start_sync(None, None);
+                    let open_cfg = APP.with(|cell| {
+                        let Ok(mut guard) = cell.try_borrow_mut() else {
+                            return None;
+                        };
+                        let app = guard.as_mut()?;
+                        if app.config.web_app_url.trim().is_empty() || app.config.secret.trim().is_empty() {
+                            return Some(app.config.clone());
                         }
+                        app.start_sync(None, None);
+                        None
                     });
+                    if let Some(cfg) = open_cfg {
+                        open_settings_dialog(hwnd, &cfg);
+                    }
                 }
                 TRAY_CMD_LOCK => {
                     APP.with(|cell| {
-                        if let Some(ref mut app) = *cell.borrow_mut() {
-                            app.config.locked = !app.config.locked;
-                            let _ = save_config(&app.config);
-                            app.request_redraw();
+                        if let Ok(mut guard) = cell.try_borrow_mut() {
+                            if let Some(ref mut app) = *guard {
+                                app.config.locked = !app.config.locked;
+                                let _ = save_config(&app.config);
+                                app.request_redraw();
+                            }
                         }
                     });
                 }
@@ -901,18 +1023,21 @@ unsafe extern "system" fn main_wndproc(
                     set_user_hidden(false);
                     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                     APP.with(|cell| {
-                        if let Some(ref mut app) = *cell.borrow_mut() {
-                            app.reset_position_top_right();
+                        if let Ok(mut guard) = cell.try_borrow_mut() {
+                            if let Some(ref mut app) = *guard {
+                                app.reset_position_top_right();
+                            }
                         }
                     });
                     pin_to_desktop(hwnd);
                 }
                 TRAY_CMD_SETTINGS => {
-                    APP.with(|cell| {
-                        if let Some(ref app) = *cell.borrow() {
-                            open_settings_dialog(hwnd, &app.config);
-                        }
+                    let cfg = APP.with(|cell| {
+                        cell.try_borrow().ok().and_then(|g| g.as_ref().map(|a| a.config.clone()))
                     });
+                    if let Some(c) = cfg {
+                        open_settings_dialog(hwnd, &c);
+                    }
                 }
                 TRAY_CMD_QUIT => {
                     PostQuitMessage(0);
@@ -926,20 +1051,22 @@ unsafe extern "system" fn main_wndproc(
                 take_pending_visual_patch()
             {
                 APP.with(|cell| {
-                    if let Some(ref mut app) = *cell.borrow_mut() {
-                        let mode_changed = app.config.blur_mode != blur_mode
-                            || (blur_mode == "acrylic" && app.config.theme != theme);
-                        app.config.blur_mode = blur_mode;
-                        app.config.theme = theme;
-                        app.config.blur_radius = blur_radius;
-                        app.config.tint_pct = tint_pct;
-                        app.config.notify_enabled = notify;
-                        app.config.locked = locked;
-                        let _ = save_config(&app.config);
-                        if mode_changed {
-                            apply_window_backdrop(hwnd, &app.config.blur_mode, &app.config.theme);
+                    if let Ok(mut guard) = cell.try_borrow_mut() {
+                        if let Some(ref mut app) = *guard {
+                            let mode_changed = app.config.blur_mode != blur_mode
+                                || (blur_mode == "acrylic" && app.config.theme != theme);
+                            app.config.blur_mode = blur_mode;
+                            app.config.theme = theme;
+                            app.config.blur_radius = blur_radius;
+                            app.config.tint_pct = tint_pct;
+                            app.config.notify_enabled = notify;
+                            app.config.locked = locked;
+                            let _ = save_config(&app.config);
+                            if mode_changed {
+                                apply_window_backdrop(hwnd, &app.config.blur_mode, &app.config.theme);
+                            }
+                            app.request_redraw();
                         }
-                        app.request_redraw();
                     }
                 });
             }
@@ -948,8 +1075,10 @@ unsafe extern "system" fn main_wndproc(
         WM_APP_SETTINGS_SYNC => {
             if let Some((url, secret)) = take_pending_sync_creds() {
                 APP.with(|cell| {
-                    if let Some(ref mut app) = *cell.borrow_mut() {
-                        app.start_sync(Some(url), Some(secret));
+                    if let Ok(mut guard) = cell.try_borrow_mut() {
+                        if let Some(ref mut app) = *guard {
+                            app.start_sync(Some(url), Some(secret));
+                        }
                     }
                 });
             }
@@ -958,10 +1087,12 @@ unsafe extern "system" fn main_wndproc(
         WM_APP_SETTINGS_INTERVAL => {
             if let Some(mins) = take_pending_interval() {
                 APP.with(|cell| {
-                    if let Some(ref mut app) = *cell.borrow_mut() {
-                        app.config.sync_interval_min = mins;
-                        let _ = save_config(&app.config);
-                        app.reset_auto_sync_timer();
+                    if let Ok(mut guard) = cell.try_borrow_mut() {
+                        if let Some(ref mut app) = *guard {
+                            app.config.sync_interval_min = mins;
+                            let _ = save_config(&app.config);
+                            app.reset_auto_sync_timer();
+                        }
                     }
                 });
             }
@@ -969,47 +1100,55 @@ unsafe extern "system" fn main_wndproc(
         }
         WM_APP_SETTINGS_RESET_POS => {
             APP.with(|cell| {
-                if let Some(ref mut app) = *cell.borrow_mut() {
-                    app.reset_position_top_right();
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ref mut app) = *guard {
+                        app.reset_position_top_right();
+                    }
                 }
             });
             0
         }
         WM_APP_SYNC_DONE => {
             let payload = sync_slot().lock().ok().and_then(|mut g| g.take());
+            let mut status_to_show: Option<String> = None;
             if let Some((url, secret, res)) = payload {
                 APP.with(|cell| {
-                    if let Some(ref mut app) = *cell.borrow_mut() {
-                        app.syncing = false;
-                        match res {
-                            Ok(data) => {
-                                app.config.web_app_url = url;
-                                app.config.secret = secret;
-                                app.config.last_revision = data.revision;
-                                app.config.last_synced_at = Some(data.fetched_at);
-                                if data.spreadsheet_name.is_some() {
-                                    app.config.spreadsheet_name = data.spreadsheet_name;
+                    if let Ok(mut guard) = cell.try_borrow_mut() {
+                        if let Some(ref mut app) = *guard {
+                            app.syncing = false;
+                            match res {
+                                Ok(data) => {
+                                    app.config.web_app_url = url;
+                                    app.config.secret = secret;
+                                    app.config.last_revision = data.revision;
+                                    app.config.last_synced_at = Some(data.fetched_at);
+                                    if data.spreadsheet_name.is_some() {
+                                        app.config.spreadsheet_name = data.spreadsheet_name;
+                                    }
+                                    let _ = save_config(&app.config);
+                                    if let Some(val) = data.data {
+                                        app.reports = build_enriched_reports(&val);
+                                        app.raw_sheet_data = Some(val);
+                                        app.rebuild_list_indices();
+                                    }
+                                    app.status_banner.clear();
+                                    app.status_is_error = false;
+                                    status_to_show = Some(data.message);
+                                    app.maybe_send_tray_alert();
                                 }
-                                let _ = save_config(&app.config);
-                                if let Some(val) = data.data {
-                                    app.reports = build_enriched_reports(&val);
-                                    app.raw_sheet_data = Some(val);
-                                    app.rebuild_list_indices();
+                                Err(err) => {
+                                    app.status_banner = err.clone();
+                                    app.status_is_error = true;
+                                    status_to_show = Some(err);
                                 }
-                                app.status_banner.clear();
-                                app.status_is_error = false;
-                                set_settings_status(&data.message);
-                                app.maybe_send_tray_alert();
                             }
-                            Err(err) => {
-                                app.status_banner = err.clone();
-                                app.status_is_error = true;
-                                set_settings_status(&err);
-                            }
+                            app.request_redraw();
                         }
-                        app.request_redraw();
                     }
                 });
+            }
+            if let Some(msg) = status_to_show {
+                set_settings_status(&msg);
             }
             0
         }
@@ -1019,24 +1158,28 @@ unsafe extern "system" fn main_wndproc(
                     keep_alive_on_desktop(hwnd);
                 }
                 APP.with(|cell| {
-                    if let Some(ref mut app) = *cell.borrow_mut() {
-                        let cur_day = today_iso();
-                        if cur_day != app.last_day_iso {
-                            app.last_day_iso = cur_day;
-                            if let Some(ref raw) = app.raw_sheet_data {
-                                app.reports = build_enriched_reports(raw);
-                                app.rebuild_list_indices();
+                    if let Ok(mut guard) = cell.try_borrow_mut() {
+                        if let Some(ref mut app) = *guard {
+                            let cur_day = today_iso();
+                            if cur_day != app.last_day_iso {
+                                app.last_day_iso = cur_day;
+                                if let Some(ref raw) = app.raw_sheet_data {
+                                    app.reports = build_enriched_reports(raw);
+                                    app.rebuild_list_indices();
+                                }
+                                app.request_redraw();
+                                app.maybe_send_tray_alert();
                             }
-                            app.request_redraw();
-                            app.maybe_send_tray_alert();
                         }
                     }
                 });
             } else if wparam == TIMER_AUTO_SYNC {
                 APP.with(|cell| {
-                    if let Some(ref mut app) = *cell.borrow_mut() {
-                        if !app.config.web_app_url.is_empty() && !app.config.secret.is_empty() {
-                            app.start_sync(None, None);
+                    if let Ok(mut guard) = cell.try_borrow_mut() {
+                        if let Some(ref mut app) = *guard {
+                            if !app.config.web_app_url.is_empty() && !app.config.secret.is_empty() {
+                                app.start_sync(None, None);
+                            }
                         }
                     }
                 });
@@ -1045,8 +1188,10 @@ unsafe extern "system" fn main_wndproc(
         }
         WM_DESTROY => {
             APP.with(|cell| {
-                if let Some(ref mut app) = *cell.borrow_mut() {
-                    app.remove_tray_icon();
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ref mut app) = *guard {
+                        app.remove_tray_icon();
+                    }
                 }
             });
             PostQuitMessage(0);
@@ -1076,7 +1221,7 @@ fn main() {
         let dpi = GetDpiForSystem().max(96) as f32;
         let scale = dpi / 96.0;
         let w = (DEFAULT_LOGICAL_W * scale).round() as u32;
-        let h = (DEFAULT_LOGICAL_H * scale).round() as u32;
+        let h = (CALENDAR_LOGICAL_H * scale).round() as u32;
 
         let (start_x, start_y) = match (config.window_x, config.window_y) {
             (Some(x), Some(y)) if is_on_any_monitor(x, y) => (x, y),
@@ -1098,7 +1243,7 @@ fn main() {
         };
         RegisterClassW(&wc);
 
-        let title = to_wide_z("QLVB Lịch (Thuần Rust)");
+        let title = to_wide_z("QLVB Calendar");
         let ex_style = WS_EX_TOOLWINDOW | WS_EX_LAYERED;
         let hwnd = CreateWindowExW(
             ex_style,
