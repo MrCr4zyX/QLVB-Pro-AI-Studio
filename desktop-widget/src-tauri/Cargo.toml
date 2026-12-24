@@ -1,0 +1,43 @@
+[package]
+name = "qlvb-desktop-widget"
+version = "1.0.0"
+description = "QLVB PRO - Widget lịch báo cáo trong suốt ghim trên màn hình nền Desktop Windows"
+authors = ["QLVB PRO"]
+edition = "2021"
+
+[lib]
+name = "qlvb_desktop_widget_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+base64 = "0.22"
+url = "2"
+chrono = { version = "0.4", features = ["serde"] }
+window-vibrancy = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Graphics_Dwm",
+  "Win32_System_Registry",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

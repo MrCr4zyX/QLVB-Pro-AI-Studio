@@ -1,0 +1,178 @@
+name: Build QLVB Desktop Widget (Portable EXE)
+
+on:
+  workflow_dispatch:
+    inputs:
+      custom_version:
+        description: 'Phiên bản tùy chọn dạng X.Y.Z (để trống để tự động tăng 1.0.x)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-portable:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Compute Next Desktop Widget Version
+        id: widget_version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CUSTOM_VERSION: ${{ inputs.custom_version }}
+        run: |
+          @'
+          import json, os, re, subprocess
+
+          def parse_ver(s):
+              m = re.match(r'^(?:desktop-v|v)?(\d+)\.(\d+)\.(\d+)$', s.strip())
+              if not m:
+                  return None
+              return int(m.group(1)), int(m.group(2)), int(m.group(3))
+
+          custom = os.environ.get('CUSTOM_VERSION', '').strip()
+          if custom:
+              parsed = parse_ver(custom)
+              if not parsed:
+                  raise SystemExit(f'Invalid custom_version "{custom}". Expected X.Y.Z, e.g. 1.0.1')
+              major, minor, patch = parsed
+          else:
+              found = [(1, 0, 0)]
+              try:
+                  out = subprocess.check_output(
+                      ['gh', 'release', 'list', '--limit', '100', '--json', 'tagName'],
+                      text=True,
+                      stderr=subprocess.DEVNULL,
+                  )
+                  for item in json.loads(out or '[]'):
+                      tag = item.get('tagName', '')
+                      if tag.startswith('desktop-v'):
+                          parsed = parse_ver(tag)
+                          if parsed:
+                              found.append(parsed)
+              except Exception:
+                  pass
+              cur_major, cur_minor, cur_patch = max(found)
+              major, minor, patch = cur_major, cur_minor, cur_patch + 1
+
+          version = f'{major}.{minor}.{patch}'
+          tag_name = f'desktop-v{version}'
+          print(f'Resolved Desktop Widget version: {version} (tag={tag_name})')
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as fh:
+              fh.write(f'version={version}\n')
+              fh.write(f'tag_name={tag_name}\n')
+          '@ | python -
+
+      - name: Refresh High-Res Windows Icons & Patch Version
+        shell: pwsh
+        env:
+          WIDGET_VERSION: ${{ steps.widget_version.outputs.version }}
+        run: |
+          python -m pip install --quiet Pillow
+          @'
+          import json, os, re
+          from pathlib import Path
+          from PIL import Image
+
+          ver = os.environ['WIDGET_VERSION']
+          root = Path('desktop-widget/src-tauri')
+
+          cargo_path = root / 'Cargo.toml'
+          cargo_text = cargo_path.read_text(encoding='utf-8')
+          cargo_text = re.sub(r'(?m)^version\s*=\s*"[^"]+"', f'version = "{ver}"', cargo_text, count=1)
+          cargo_path.write_text(cargo_text, encoding='utf-8')
+
+          conf_path = root / 'tauri.conf.json'
+          conf_data = json.loads(conf_path.read_text(encoding='utf-8'))
+          conf_data['version'] = ver
+          conf_path.write_text(json.dumps(conf_data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+
+          src_icon = Path('assets/icon.png')
+          if src_icon.exists():
+              icons_dir = root / 'icons'
+              icons_dir.mkdir(parents=True, exist_ok=True)
+              im = Image.open(src_icon).convert('RGBA')
+              im_256 = im.resize((256, 256), Image.Resampling.LANCZOS)
+              im_256.save(icons_dir / 'icon.png', format='PNG')
+              im_256.save(
+                  icons_dir / 'icon.ico',
+                  format='ICO',
+                  sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+              )
+              print('Generated crisp multi-resolution Windows icon.ico and icon.png from assets/icon.png')
+          '@ | python -
+
+      - name: Install Rust Stable Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust Build Dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-widget/src-tauri -> target
+
+      - name: Build Portable Windows EXE (Rust + Tauri v2)
+        shell: pwsh
+        working-directory: desktop-widget/src-tauri
+        run: |
+          cargo build --release --target x86_64-pc-windows-msvc
+
+      - name: Package Portable EXE
+        shell: pwsh
+        env:
+          WIDGET_VERSION: ${{ steps.widget_version.outputs.version }}
+        run: |
+          $src = "desktop-widget\src-tauri\target\x86_64-pc-windows-msvc\release\qlvb-desktop-widget.exe"
+          if (-not (Test-Path $src)) {
+            throw "Không tìm thấy file biên dịch tại $src"
+          }
+          $out = "QLVB-Desktop-Widget-v$($env:WIDGET_VERSION)-Portable.exe"
+          Copy-Item $src $out -Force
+          Get-Item $out | Select-Object Name, @{Name="SizeMB";Expression={[math]::Round($_.Length / 1MB, 2)}}
+
+      - name: Upload Portable EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QLVB-Desktop-Widget-v${{ steps.widget_version.outputs.version }}-Portable
+          path: QLVB-Desktop-Widget-v*-Portable.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish Portable EXE to GitHub Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WIDGET_VERSION: ${{ steps.widget_version.outputs.version }}
+          TAG_NAME: ${{ steps.widget_version.outputs.tag_name }}
+        run: |
+          $exe = "QLVB-Desktop-Widget-v$($env:WIDGET_VERSION)-Portable.exe"
+          $exists = $false
+          try {
+            gh release view $env:TAG_NAME | Out-Null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch {
+            $exists = $false
+          }
+
+          if ($exists) {
+            gh release upload $env:TAG_NAME $exe --clobber
+          } else {
+            gh release create $env:TAG_NAME $exe `
+              --title "QLVB Desktop Widget v$($env:WIDGET_VERSION) (Portable EXE)" `
+              --notes "Widget lịch báo cáo kính mờ trong suốt ghim trên màn hình nền Desktop Windows (Rust + Tauri v2, bản Portable 1 file .exe). Đồng bộ trực tiếp bằng mã QLVB_SYNC_V1 từ QLVB PRO." `
+              --prerelease `
+              --target $env:GITHUB_SHA
+          }
