@@ -38,6 +38,7 @@ import { ReportResultModal } from './components/ReportResultModal';
 import { NotificationModal } from './components/NotificationModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppFeedbackHost, showConfirm, showToast } from './components/AppFeedback';
+import { isTauriDesktop, listenDesktopEvent } from './utils/tauriDesktop';
 
 const loadDocumentModal = () =>
   import('./components/DocumentModal').then((m) => ({ default: m.DocumentModal }));
@@ -216,8 +217,25 @@ export default function App() {
       void runTwoWayAutoCheck(true);
     }, 1200);
 
+    let unlistenOpenSettings: (() => void) | null = null;
+    let unlistenForceSync: (() => void) | null = null;
+    if (isTauriDesktop()) {
+      void listenDesktopEvent('tray-open-settings', () => {
+        setCurrentTab('sync');
+      }).then((fn) => {
+        unlistenOpenSettings = fn;
+      });
+      void listenDesktopEvent('tray-force-sync', () => {
+        void runTwoWayAutoCheck(true);
+      }).then((fn) => {
+        unlistenForceSync = fn;
+      });
+    }
+
     return () => {
       window.clearTimeout(startupTimer);
+      unlistenOpenSettings?.();
+      unlistenForceSync?.();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       document.removeEventListener('visibilitychange', handleVisibilityChange);

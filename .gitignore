@@ -1,6 +1,9 @@
 node_modules/
 build/
 dist/
+dist-html/
+dist-tauri/
+desktop-app/src-tauri/target/
 coverage/
 .DS_Store
 *.log

@@ -5,6 +5,7 @@ import { DriveBackupCard } from './sync/DriveBackupCard';
 import { DriveRestoreModal } from './sync/DriveRestoreModal';
 import { GoogleSheetsSyncCard } from './sync/GoogleSheetsSyncCard';
 import { LocalBackupSection } from './sync/LocalBackupSection';
+import { DesktopAppCard } from './sync/DesktopAppCard';
 import {
   AppDataState,
   exportToExcel,
@@ -1076,6 +1077,9 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         formatDateTime={formatDateTime}
         formatFileSize={formatFileSize}
       />
+
+      {/* Desktop PC RAM-Saver, Autostart & Tray Settings (Tauri Desktop only) */}
+      <DesktopAppCard />
 
       {/* Parallel 24/7 Google Sheets Auto-Sync Card */}
       <GoogleSheetsSyncCard

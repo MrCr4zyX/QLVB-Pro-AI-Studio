@@ -3,6 +3,8 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { EnrichedReport } from '../types';
 import { playAlertChime, notifyAndroidNative } from '../utils/soundUtils';
+import { isTauriDesktop, sendDesktopToast, syncDesktopBgState } from '../utils/tauriDesktop';
+import { loadGoogleSheetsConfig, GSHEETS_STATUS_EVENT } from '../services/googleSheetsSyncService';
 
 const NATIVE = Capacitor.isNativePlatform();
 const hasAndroidBridge = (): boolean =>
@@ -287,7 +289,12 @@ export async function sendSystemPushNotification(
     }
   }
 
-  // 3. Mobile Web / PWA fallback
+  // 3. Tauri Desktop (Windows Toast via Rust backend)
+  if (isTauriDesktop()) {
+    return sendDesktopToast(title, body);
+  }
+
+  // 4. Mobile Web / PWA fallback
   return showWebOrPwaStatusNotification(title, body);
 }
 
@@ -361,7 +368,7 @@ async function updateNativeSchedules(reports: EnrichedReport[]): Promise<void> {
 
 export function useNotifications(reports: EnrichedReport[]) {
   const [permission, setPermission] = useState<NotificationPermission>(() => {
-    if (isStandaloneBridge()) return 'granted';
+    if (isStandaloneBridge() || isTauriDesktop()) return 'granted';
     if (!NATIVE && typeof window !== 'undefined' && 'Notification' in window) {
       return Notification.permission;
     }
@@ -518,6 +525,44 @@ export function useNotifications(reports: EnrichedReport[]) {
     if (!NATIVE || permission !== 'granted') return;
     updateNativeSchedules(reports).catch((e) => console.warn('K02 schedule failed:', e));
   }, [reports, permission, today]);
+
+  // Keep Tauri Rust background daemon updated with current deadlines & Google Sheets credentials
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    const pushSnapshot = () => {
+      const cfg = loadGoogleSheetsConfig();
+      const soon7Date = new Date(`${today}T12:00:00`);
+      soon7Date.setDate(soon7Date.getDate() + 7);
+      const soon7Iso = dateLocal(soon7Date);
+      const dueAlerts = alertReports.slice(0, 60).map((r) => ({
+        id: r.id,
+        dueDate: r.due_date,
+        docCode: `${r.number || ''}${r.symbol ? `/${r.symbol}` : ''}`.trim() || r.document_id,
+        summary: r.summary || r.kind || '',
+      }));
+      const soon7Count = alertReports.filter((r) => r.due_date >= today && r.due_date <= soon7Iso).length;
+
+      void syncDesktopBgState({
+        webAppUrl: cfg.webAppUrl,
+        secret: cfg.secret,
+        lastSyncedRevision: cfg.lastSyncedRevision,
+        spreadsheetName: cfg.spreadsheetName,
+        overdueCount,
+        urgentTodayCount,
+        soon7Count,
+        totalAlertsCount: alertReports.length,
+        dueAlerts,
+        lastBackupAt,
+      });
+    };
+
+    const timer = window.setTimeout(pushSnapshot, 350);
+    window.addEventListener(GSHEETS_STATUS_EVENT, pushSnapshot);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(GSHEETS_STATUS_EVENT, pushSnapshot);
+    };
+  }, [alertReports, overdueCount, urgentTodayCount, today, lastBackupAt]);
 
   // Browser/PWA/WebView periodic check at 09:00 and 14:00 + Monday 10:00 & 15:00 weekly backup reminder
   useEffect(() => {
