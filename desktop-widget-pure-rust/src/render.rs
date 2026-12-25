@@ -1274,8 +1274,11 @@ unsafe fn render_calendar_section(
         cur_y += bh + 3.0 * s;
     }
 
-    // 3. Calendar card container
-    let card_h = (section_h - cur_y - 6.0 * s).max(120.0 * s);
+    // 3. Calendar card container (reserve space below for expanded 2-line lunar info bar when enabled)
+    let show_lunar = input.config.show_lunar;
+    let lunar_box_h = if show_lunar { 40.0 * s } else { 0.0 };
+    let lunar_gap = if show_lunar { 5.0 * s } else { 0.0 };
+    let card_h = (section_h - cur_y - 6.0 * s - lunar_box_h - lunar_gap).max(120.0 * s);
     fill_round_rect(g, pad_x, cur_y, inner_w, card_h, 9.0 * s, pal.card_fill);
     stroke_round_rect(g, pad_x, cur_y, inner_w, card_h, 9.0 * s, pal.border_subtle, 1.0);
 
@@ -1536,27 +1539,37 @@ unsafe fn render_calendar_section(
         } else {
             cfg_weight.min(500)
         };
-        let num_size = input.config.day_font_size.clamp(10, 18) as f32 * s;
-        let has_bar = cell.status.is_some();
+        let day_sz_logical = input.config.day_font_size.clamp(10, 18) as f32;
+        let num_size = day_sz_logical * s;
 
-        if input.config.show_lunar {
-            let reserve_bottom = if has_bar { 5.2 * s } else { 1.5 * s };
-            let usable_h = (ch_cell - reserve_bottom).max(18.0 * s);
-            let lunar_h = 9.2 * s;
-            let num_h = (usable_h - lunar_h + 1.5 * s).max(12.0 * s);
+        if show_lunar {
+            // Uniform TOP alignment across ALL day cells regardless of whether a deadline bar is present.
+            let is_compact_6 = rows >= 6;
+            let top_pad = if is_compact_6 { 1.5 * s } else { 2.5 * s };
+            let num_box_h = (day_sz_logical + 2.5) * s;
+            let bar_h = 3.0 * s;
+            let bar_bottom_pad = if is_compact_6 { 1.8 * s } else { 2.4 * s };
+            let bar_y = cy + ch_cell - bar_h - bar_bottom_pad;
+            // Guarantee generous >= 1mm (~4.2 logical px) clear spacing between lunar numeral and bar
+            let min_lunar_bar_gap = if is_compact_6 { 4.2 * s } else { 4.8 * s };
+            let lunar_h = 9.6 * s;
+            let max_lunar_y = bar_y - min_lunar_bar_gap - lunar_h;
+            let preferred_lunar_y = cy + top_pad + num_box_h - (if is_compact_6 { 0.8 * s } else { 0.0 });
+            let lunar_y = preferred_lunar_y.min(max_lunar_y).max(cy + top_pad + (day_sz_logical - 1.5) * s);
+
             push_text(
                 text_cmds,
                 &cell.day_num.to_string(),
                 cx,
-                cy + 0.5 * s,
+                cy + top_pad,
                 cw_cell,
-                num_h,
+                num_box_h,
                 num_size,
                 num_weight,
                 num_col,
                 pal.text_shadow,
                 ALIGN_CENTER,
-                ALIGN_CENTER,
+                ALIGN_NEAR,
                 false,
                 None,
             );
@@ -1578,7 +1591,7 @@ unsafe fn render_calendar_section(
                 text_cmds,
                 &cell.lunar_label,
                 cx,
-                cy + num_h - 1.5 * s,
+                lunar_y,
                 cw_cell,
                 lunar_h,
                 8.2 * s,
@@ -1591,20 +1604,20 @@ unsafe fn render_calendar_section(
                 None,
             );
         } else {
-            let num_h = (ch_cell * 0.72).max(14.0 * s);
+            let num_box_h = (day_sz_logical + 3.0) * s;
             push_text(
                 text_cmds,
                 &cell.day_num.to_string(),
                 cx,
-                cy + 0.5 * s,
+                cy + 3.0 * s,
                 cw_cell,
-                num_h,
+                num_box_h,
                 num_size,
                 num_weight,
                 num_col,
                 pal.text_shadow,
                 ALIGN_CENTER,
-                ALIGN_CENTER,
+                ALIGN_NEAR,
                 false,
                 None,
             );
@@ -1614,22 +1627,23 @@ unsafe fn render_calendar_section(
             let bar_col = tag_color(pal, st);
             let bar_w = if cell.report_count > 1 { 12.0 * s } else { 15.0 * s };
             let bar_h = 3.0 * s;
+            let bar_bottom_pad = if show_lunar && rows >= 6 { 1.8 * s } else { 2.4 * s };
             let bar_x = if cell.report_count > 1 {
                 cx + (cw_cell - bar_w - 10.0 * s) * 0.5
             } else {
                 cx + (cw_cell - bar_w) * 0.5
             };
-            let bar_y = cy + ch_cell - bar_h - 2.2 * s;
+            let bar_y = cy + ch_cell - bar_h - bar_bottom_pad;
             fill_round_rect(g, bar_x, bar_y, bar_w, bar_h, 1.5 * s, bar_col);
             if cell.report_count > 1 {
                 push_text(
                     text_cmds,
                     &cell.report_count.to_string(),
                     bar_x + bar_w + 2.0 * s,
-                    bar_y - 4.5 * s,
+                    bar_y - 3.8 * s,
                     14.0 * s,
-                    12.0 * s,
-                    9.5 * s,
+                    10.5 * s,
+                    8.6 * s,
                     FW_BOLD,
                     pal.text_primary,
                     pal.text_shadow,
@@ -1648,6 +1662,96 @@ unsafe fn render_calendar_section(
             h: ch_cell,
             action: act,
         });
+    }
+
+    // 4. Expanded 2-line Vietnamese lunar summary footer (updates whenever user selects a day)
+    if show_lunar {
+        let info_y = cur_y + card_h + lunar_gap;
+        let info_opt = crate::lunar::lunar_footer_info(input.selected_date_iso);
+        let (box_bg, box_bdr, accent_col) = match &info_opt {
+            Some(inf) if inf.is_holiday => {
+                let bg = if input.config.theme == "light" {
+                    argb(40, 220, 38, 38)
+                } else {
+                    argb(48, 239, 68, 68)
+                };
+                (bg, (pal.overdue & 0x00FF_FFFF) | 0x8000_0000, pal.overdue)
+            }
+            Some(inf) if inf.is_special => {
+                let bg = if input.config.theme == "light" {
+                    argb(38, 217, 119, 6)
+                } else {
+                    argb(42, 245, 158, 11)
+                };
+                (bg, (pal.urgent & 0x00FF_FFFF) | 0x7A00_0000, pal.urgent)
+            }
+            _ => (pal.card_fill, pal.border_subtle, pal.accent),
+        };
+        fill_round_rect(g, pad_x, info_y, inner_w, lunar_box_h, 8.5 * s, box_bg);
+        stroke_round_rect(g, pad_x, info_y, inner_w, lunar_box_h, 8.5 * s, box_bdr, 1.0);
+        // Subtle left accent stripe
+        fill_round_rect(g, pad_x + 5.5 * s, info_y + 7.5 * s, 2.8 * s, lunar_box_h - 15.0 * s, 1.4 * s, accent_col);
+
+        if let Some(inf) = info_opt {
+            let tx = pad_x + 13.0 * s;
+            let tw = inner_w - 21.0 * s;
+            push_text(
+                text_cmds,
+                &inf.line1,
+                tx,
+                info_y + 4.5 * s,
+                tw,
+                16.0 * s,
+                10.8 * s,
+                FW_BOLD,
+                pal.text_primary,
+                pal.text_shadow,
+                ALIGN_NEAR,
+                ALIGN_CENTER,
+                false,
+                None,
+            );
+            let line2_col = if inf.is_holiday {
+                pal.overdue
+            } else if inf.is_special {
+                pal.urgent
+            } else {
+                pal.text_muted
+            };
+            let right_w = 88.0 * s;
+            push_text(
+                text_cmds,
+                &inf.line2,
+                tx,
+                info_y + 20.5 * s,
+                (tw - right_w - 4.0 * s).max(80.0 * s),
+                14.5 * s,
+                9.8 * s,
+                if inf.is_holiday || inf.is_special { FW_SEMIBOLD } else { FW_REGULAR },
+                line2_col,
+                pal.text_shadow,
+                ALIGN_NEAR,
+                ALIGN_CENTER,
+                false,
+                None,
+            );
+            push_text(
+                text_cmds,
+                &inf.right_meta,
+                tx + tw - right_w,
+                info_y + 20.5 * s,
+                right_w,
+                14.5 * s,
+                9.2 * s,
+                FW_REGULAR,
+                pal.text_muted,
+                pal.text_shadow,
+                ALIGN_FAR,
+                ALIGN_CENTER,
+                false,
+                None,
+            );
+        }
     }
 }
 

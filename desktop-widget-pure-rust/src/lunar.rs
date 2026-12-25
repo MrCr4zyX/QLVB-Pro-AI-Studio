@@ -246,3 +246,117 @@ pub fn is_weekend_or_holiday(yy: i32, mm: u32, dd: u32, lunar: LunarDate) -> boo
     }
     false
 }
+
+/// Vietnamese sexagenary year name (Can Chi), e.g. 2026 -> "Bính Ngọ", 2027 -> "Đinh Mùi".
+pub fn can_chi_year(lunar_year: i32) -> String {
+    const CAN: [&str; 10] = [
+        "Giáp", "Ất", "Bính", "Đinh", "Mậu", "Kỷ", "Canh", "Tân", "Nhâm", "Quý",
+    ];
+    const CHI: [&str; 12] = [
+        "Tý", "Sửu", "Dần", "Mão", "Thìn", "Tỵ", "Ngọ", "Mùi", "Thân", "Dậu", "Tuất", "Hợi",
+    ];
+    let can_idx = (lunar_year + 6).rem_euclid(10) as usize;
+    let chi_idx = (lunar_year + 8).rem_euclid(12) as usize;
+    format!("{} {}", CAN[can_idx], CHI[chi_idx])
+}
+
+/// Full Vietnamese weekday name.
+pub fn weekday_vi(w: Weekday) -> &'static str {
+    match w {
+        Weekday::Mon => "Thứ Hai",
+        Weekday::Tue => "Thứ Ba",
+        Weekday::Wed => "Thứ Tư",
+        Weekday::Thu => "Thứ Năm",
+        Weekday::Fri => "Thứ Sáu",
+        Weekday::Sat => "Thứ Bảy",
+        Weekday::Sun => "Chủ Nhật",
+    }
+}
+
+/// Notable traditional Vietnamese lunar observances (non-public-holiday or cultural days).
+fn lunar_observance_note(lunar: LunarDate) -> Option<&'static str> {
+    if lunar.is_leap {
+        return None;
+    }
+    match (lunar.month, lunar.day) {
+        (1, 15) => Some("Tết Nguyên Tiêu (Rằm tháng Giêng)"),
+        (3, 3) => Some("Tết Hàn thực"),
+        (4, 15) => Some("Lễ Phật đản"),
+        (5, 5) => Some("Tết Đoan ngọ"),
+        (7, 15) => Some("Lễ Vu lan (Rằm tháng Bảy)"),
+        (8, 15) => Some("Tết Trung thu"),
+        (12, 23) => Some("Ông Công Ông Táo"),
+        (_, 1) => Some("Ngày Mùng 1 đầu tháng"),
+        (_, 15) => Some("Ngày Rằm"),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct LunarFooterInfo {
+    pub line1: String,
+    pub line2: String,
+    pub right_meta: String,
+    pub is_holiday: bool,
+    pub is_special: bool,
+}
+
+/// Build the 2-line Vietnamese lunar summary for the expanded widget footer bar.
+pub fn lunar_footer_info(iso: &str) -> Option<LunarFooterInfo> {
+    let clean = iso.trim();
+    if clean.len() < 10 {
+        return None;
+    }
+    let date = NaiveDate::parse_from_str(&clean[..10], "%Y-%m-%d").ok()?;
+    let lunar = solar_to_lunar(date.year(), date.month(), date.day());
+    let leap_tag = if lunar.is_leap { " nhuận" } else { "" };
+    let line1 = format!(
+        "{}, {:02} tháng {:02}{} • {}",
+        weekday_vi(date.weekday()),
+        lunar.day,
+        lunar.month,
+        leap_tag,
+        can_chi_year(lunar.year)
+    );
+    let solar_str = format!("{:02}/{:02}/{}", date.day(), date.month(), date.year());
+
+    let hol = holiday_name(date.year(), date.month(), date.day(), lunar);
+    if let Some(h) = hol {
+        let display_hol = match h {
+            "Mùng 1 Tết" => "Tết Nguyên Đán",
+            "Mùng 2 Tết" => "Tết Nguyên Đán (Mùng 2)",
+            "Mùng 3 Tết" => "Tết Nguyên Đán (Mùng 3)",
+            other => other,
+        };
+        return Some(LunarFooterInfo {
+            line1,
+            line2: format!("• {}", display_hol),
+            right_meta: format!("DL {}", solar_str),
+            is_holiday: true,
+            is_special: true,
+        });
+    }
+
+    if let Some(obs) = lunar_observance_note(lunar) {
+        return Some(LunarFooterInfo {
+            line1,
+            line2: format!("• {}", obs),
+            right_meta: format!("DL {}", solar_str),
+            is_holiday: false,
+            is_special: true,
+        });
+    }
+
+    let day_type = match date.weekday() {
+        Weekday::Sat | Weekday::Sun => "Ngày nghỉ cuối tuần",
+        _ => "Ngày làm việc",
+    };
+    Some(LunarFooterInfo {
+        line1,
+        line2: format!("• Dương lịch: {}", solar_str),
+        right_meta: day_type.to_string(),
+        is_holiday: false,
+        is_special: false,
+    })
+}
+

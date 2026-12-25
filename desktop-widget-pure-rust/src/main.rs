@@ -88,10 +88,12 @@ const TRAY_CMD_OPEN_APP: usize = 1008;
 fn calendar_logical_h(cfg: &WidgetConfig) -> f32 {
     let mut h = CALENDAR_LOGICAL_H;
     if cfg.show_lunar {
-        h += 44.0;
+        // Extra cell breathing room (top-aligned numerals + >=1mm gap above deadline bar)
+        // plus the expanded 2-line lunar summary bar below the calendar card.
+        h += 112.0;
     }
     let extra_font = (cfg.day_font_size.clamp(10, 18) as f32 - 13.0).max(0.0);
-    h + extra_font * 4.5
+    h + extra_font * 5.0
 }
 
 fn effective_scale(dpi_scale: f32, zoom_pct: u32) -> f32 {
