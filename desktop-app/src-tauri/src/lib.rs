@@ -121,7 +121,7 @@ fn refresh_tray_labels(app: &AppHandle) {
                 mark(cfg.notify_enabled)
             ));
         }
-    }
+    };
 }
 
 fn unload_or_hide_main_window(app: &AppHandle) {
@@ -641,12 +641,13 @@ fn spawn_background_scheduler(app: AppHandle) {
 
             let bg_snapshot = {
                 let state = app.state::<AppState>();
-                if let Ok(mut bg) = state.bg_state.lock() {
+                let snapshot = if let Ok(mut bg) = state.bg_state.lock() {
                     recompute_counts_for_today(&mut bg, today_date);
                     bg.clone()
                 } else {
                     DesktopBgState::default()
-                }
+                };
+                snapshot
             };
 
             if !cfg_snapshot.notify_enabled {
