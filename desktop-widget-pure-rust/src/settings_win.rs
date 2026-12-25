@@ -1565,14 +1565,17 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         5 => 0,
         15 => 2,
         30 => 3,
+        60 => 4,
+        1440 => 5,
         _ => 1,
     };
-    let p4_w = (seg_w - seg_gap * 3.0) / 4.0;
-    for (i, lbl) in ["5 phút", "10 phút", "15 phút", "30 phút"].iter().enumerate() {
-        let px = seg_x + i as f32 * (p4_w + seg_gap);
+    let int_gap = 4.0;
+    let p6_w = (seg_w - int_gap * 5.0) / 6.0;
+    for (i, lbl) in ["5p", "10p", "15p", "30p", "1 giờ", "1 ngày"].iter().enumerate() {
+        let px = seg_x + i as f32 * (p6_w + int_gap);
         let id = HitId::Interval(i as u8);
-        draw_pill_choice(g, family, pal, s, px, ROW_INT_Y, p4_w, 22.0, lbl, i_idx == i as u8, ctx.hover.as_ref() == Some(&id));
-        ctx.hits.push(HitRect { x: px, y: ROW_INT_Y, w: p4_w, h: 22.0, id });
+        draw_pill_choice(g, family, pal, s, px, ROW_INT_Y, p6_w, 22.0, lbl, i_idx == i as u8, ctx.hover.as_ref() == Some(&id));
+        ctx.hits.push(HitRect { x: px, y: ROW_INT_Y, w: p6_w, h: 22.0, id });
     }
 
     draw_toggle_row(g, family, pal, s, INNER_X, TOG_NOTIFY_Y, INNER_W, 18.0, "Thông báo cảnh báo Windows (khay hệ thống)", ctx.notify_enabled, ctx.hover == Some(HitId::ToggleNotify));
@@ -2264,6 +2267,8 @@ unsafe extern "system" fn settings_wndproc(
                         0 => 5,
                         2 => 15,
                         3 => 30,
+                        4 => 60,
+                        5 => 1440,
                         _ => 10,
                     };
                     let mh = SETTINGS_CTX.with(|cell| {

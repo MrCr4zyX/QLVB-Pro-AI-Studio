@@ -7,12 +7,18 @@ use std::path::PathBuf;
 use std::time::Duration;
 use url::Url;
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopConfig {
     pub close_to_tray: bool,
     pub unload_webview_on_hide: bool,
     pub notify_enabled: bool,
+    #[serde(default = "default_true")]
+    pub notify_on_startup: bool,
     pub bg_sync_enabled: bool,
     pub bg_sync_interval_min: u32,
     pub web_app_url: String,
@@ -31,6 +37,7 @@ impl Default for DesktopConfig {
             close_to_tray: true,
             unload_webview_on_hide: true,
             notify_enabled: true,
+            notify_on_startup: true,
             bg_sync_enabled: true,
             bg_sync_interval_min: 15,
             web_app_url: String::new(),
@@ -463,15 +470,26 @@ pub fn format_deadline_alert_body(bg_state: &DesktopBgState) -> Option<(String, 
 #[cfg(target_os = "windows")]
 pub mod win_sys_util {
     use std::ptr::{null, null_mut};
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{
         CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE,
     };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
-        HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ,
+        RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
+        RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_SZ,
     };
     use windows_sys::Win32::System::Threading::{
         CreateEventW, CreateMutexW, OpenEventW, SetEvent, WaitForSingleObject,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
+        NOTIFYICONDATAW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, DispatchMessageW, LoadIconW, PeekMessageW,
+        TranslateMessage, IDI_APPLICATION, MSG, PM_REMOVE, WS_POPUP,
     };
 
     const INSTANCE_MUTEX_NAME: &str = "Local\\QLVB_PRO_Desktop_App_SingleInstance";
@@ -481,9 +499,17 @@ pub mod win_sys_util {
     const WAIT_OBJECT_0_U32: u32 = 0;
     const INFINITE_U32: u32 = 0xFFFF_FFFF;
     const EVENT_MODIFY_STATE_U32: u32 = 0x0002;
+    static NOTIFY_UID_SEQ: AtomicU32 = AtomicU32::new(500);
 
     fn to_wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn copy_wide_fixed(dst: &mut [u16], text: &str) {
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        let n = utf16.len().min(dst.len().saturating_sub(1));
+        dst.fill(0);
+        dst[..n].copy_from_slice(&utf16[..n]);
     }
 
     pub struct SingleInstanceGuard {
@@ -631,6 +657,144 @@ pub mod win_sys_util {
             result
         }
     }
+
+    /// Register HKCU AppUserModelId so portable Windows 10/11 EXEs show up cleanly
+    /// in System Notification settings without requiring an installer or admin privileges.
+    pub fn ensure_windows_aumid(app_id: &str, display_name: &str) {
+        let subkey_str = format!("Software\\Classes\\AppUserModelId\\{}", app_id);
+        unsafe {
+            let subkey = to_wide(&subkey_str);
+            let mut hkey: HKEY = null_mut();
+            let status = RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                0,
+                null(),
+                0,
+                KEY_SET_VALUE,
+                null(),
+                &mut hkey,
+                null_mut(),
+            );
+            if status != 0 || hkey.is_null() {
+                return;
+            }
+            let name_k = to_wide("DisplayName");
+            let name_v = to_wide(display_name);
+            let _ = RegSetValueExW(
+                hkey,
+                name_k.as_ptr(),
+                0,
+                REG_SZ,
+                name_v.as_ptr() as *const u8,
+                (name_v.len() * std::mem::size_of::<u16>()) as u32,
+            );
+            let show_k = to_wide("ShowInSettings");
+            let show_v: u32 = 1;
+            let _ = RegSetValueExW(
+                hkey,
+                show_k.as_ptr(),
+                0,
+                REG_DWORD,
+                &show_v as *const u32 as *const u8,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let bg_k = to_wide("IconBackgroundColor");
+            let bg_v = to_wide("FF0F172A");
+            let _ = RegSetValueExW(
+                hkey,
+                bg_k.as_ptr(),
+                0,
+                REG_SZ,
+                bg_v.as_ptr() as *const u8,
+                (bg_v.len() * std::mem::size_of::<u16>()) as u32,
+            );
+            RegCloseKey(hkey);
+        }
+    }
+
+    /// Display a native Windows tray balloon/toast using Shell_NotifyIconW (NIF_INFO).
+    /// Windows 10/11 renders this directly as a Toast notification banner + Action Center
+    /// item even for portable unsigned EXEs with no installer shortcut.
+    pub fn show_native_tray_balloon(title: &str, body: &str) -> Result<(), String> {
+        let title_owned = title.to_string();
+        let body_owned = body.to_string();
+        let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+
+        std::thread::spawn(move || unsafe {
+            let hinst = GetModuleHandleW(null());
+            let cls = to_wide("STATIC");
+            let wname = to_wide("QLVB_PRO_NotifyHost");
+            let hwnd = CreateWindowExW(
+                0,
+                cls.as_ptr(),
+                wname.as_ptr(),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                null_mut(),
+                null_mut(),
+                hinst,
+                null(),
+            );
+            if hwnd.is_null() {
+                let _ = tx.send(Err("Không tạo được cửa sổ thông báo Win32.".to_string()));
+                return;
+            }
+
+            let uid = NOTIFY_UID_SEQ.fetch_add(1, Ordering::Relaxed);
+            let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+            nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+            nid.hWnd = hwnd;
+            nid.uID = uid;
+            nid.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
+            nid.dwInfoFlags = NIIF_INFO;
+            let app_icon = LoadIconW(hinst, 1 as *const u16);
+            nid.hIcon = if app_icon.is_null() {
+                LoadIconW(null_mut(), IDI_APPLICATION)
+            } else {
+                app_icon
+            };
+            copy_wide_fixed(&mut nid.szTip, "QLVB PRO Desktop");
+            copy_wide_fixed(&mut nid.szInfoTitle, &title_owned);
+            copy_wide_fixed(&mut nid.szInfo, &body_owned);
+
+            let ok = Shell_NotifyIconW(NIM_ADD, &nid) != 0;
+            if !ok {
+                DestroyWindow(hwnd);
+                let _ = tx.send(Err(
+                    "Windows từ chối Shell_NotifyIconW (kiểm tra khay hệ thống / quyền thông báo)."
+                        .to_string(),
+                ));
+                return;
+            }
+
+            let _ = tx.send(Ok(()));
+
+            // Keep temporary notify handle alive briefly so Action Center finishes displaying the banner
+            let start = Instant::now();
+            let mut msg: MSG = std::mem::zeroed();
+            while start.elapsed() < Duration::from_secs(8) {
+                while PeekMessageW(&mut msg, hwnd, 0, 0, PM_REMOVE) != 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                std::thread::sleep(Duration::from_millis(80));
+            }
+
+            let mut del: NOTIFYICONDATAW = std::mem::zeroed();
+            del.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+            del.hWnd = hwnd;
+            del.uID = uid;
+            let _ = Shell_NotifyIconW(NIM_DELETE, &del);
+            DestroyWindow(hwnd);
+        });
+
+        rx.recv_timeout(Duration::from_secs(3))
+            .unwrap_or_else(|_| Err("Quá thời gian gửi thông báo Windows.".to_string()))
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -652,5 +816,9 @@ pub mod win_sys_util {
     }
     pub fn set_autostart_enabled(_enable: bool) -> Result<(), String> {
         Ok(())
+    }
+    pub fn ensure_windows_aumid(_app_id: &str, _display_name: &str) {}
+    pub fn show_native_tray_balloon(_title: &str, _body: &str) -> Result<(), String> {
+        Err("Chỉ hỗ trợ trên Windows.".to_string())
     }
 }

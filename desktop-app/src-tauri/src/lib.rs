@@ -41,6 +41,7 @@ struct DesktopSettingsDto {
     unload_webview_on_hide: bool,
     autostart_enabled: bool,
     notify_enabled: bool,
+    notify_on_startup: bool,
     bg_sync_enabled: bool,
     bg_sync_interval_min: u32,
 }
@@ -52,6 +53,7 @@ struct DesktopSettingsPatch {
     unload_webview_on_hide: Option<bool>,
     autostart_enabled: Option<bool>,
     notify_enabled: Option<bool>,
+    notify_on_startup: Option<bool>,
     bg_sync_enabled: Option<bool>,
     bg_sync_interval_min: Option<u32>,
 }
@@ -77,18 +79,43 @@ fn build_settings_dto(cfg: &DesktopConfig) -> DesktopSettingsDto {
         unload_webview_on_hide: cfg.unload_webview_on_hide,
         autostart_enabled: win_sys_util::is_autostart_enabled(),
         notify_enabled: cfg.notify_enabled,
+        notify_on_startup: cfg.notify_on_startup,
         bg_sync_enabled: cfg.bg_sync_enabled,
         bg_sync_interval_min: cfg.bg_sync_interval_min,
     }
 }
 
 fn send_windows_toast(app: &AppHandle, title: &str, body: &str) -> Result<(), String> {
-    app.notification()
-        .builder()
-        .title(title)
-        .body(body)
-        .show()
-        .map_err(|e| format!("Không gửi được thông báo Windows: {}", e))
+    #[cfg(target_os = "windows")]
+    {
+        match win_sys_util::show_native_tray_balloon(title, body) {
+            Ok(()) => return Ok(()),
+            Err(native_err) => {
+                return app
+                    .notification()
+                    .builder()
+                    .title(title)
+                    .body(body)
+                    .show()
+                    .map_err(|e| {
+                        format!(
+                            "Không gửi được thông báo Windows ({}; dự phòng WinRT: {})",
+                            native_err, e
+                        )
+                    });
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        app.notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .map_err(|e| format!("Không gửi được thông báo hệ thống: {}", e))
+    }
 }
 
 fn refresh_tray_labels(app: &AppHandle) {
@@ -259,11 +286,14 @@ fn update_desktop_settings(
         if let Some(v) = patch.notify_enabled {
             cfg.notify_enabled = v;
         }
+        if let Some(v) = patch.notify_on_startup {
+            cfg.notify_on_startup = v;
+        }
         if let Some(v) = patch.bg_sync_enabled {
             cfg.bg_sync_enabled = v;
         }
         if let Some(interval) = patch.bg_sync_interval_min {
-            cfg.bg_sync_interval_min = interval.clamp(1, 120);
+            cfg.bg_sync_interval_min = interval.clamp(1, 1440);
         }
 
         save_config(&cfg)?;
@@ -723,6 +753,7 @@ pub fn run() {
             hide_to_tray
         ])
         .setup(move |app| {
+            win_sys_util::ensure_windows_aumid("com.k02.qlvb.desktop", "QLVB PRO Desktop");
             setup_system_tray(app)?;
 
             // Listen for secondary launches waking this instance up from tray
@@ -738,6 +769,48 @@ pub fn run() {
             if !start_in_background {
                 open_or_focus_main_window(app.handle(), false);
             }
+
+            // Send a startup/login reminder toast after Explorer taskbar settles
+            let startup_app = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(4));
+                let (notify_enabled, notify_on_startup) = {
+                    let state = startup_app.state::<AppState>();
+                    let pair = state
+                        .config
+                        .lock()
+                        .map(|c| (c.notify_enabled, c.notify_on_startup))
+                        .unwrap_or((true, true));
+                    pair
+                };
+                if !notify_enabled || !notify_on_startup {
+                    return;
+                }
+                let bg_snapshot = {
+                    let state = startup_app.state::<AppState>();
+                    let snapshot = if let Ok(mut bg) = state.bg_state.lock() {
+                        recompute_counts_for_today(&mut bg, Local::now().date_naive());
+                        bg.clone()
+                    } else {
+                        DesktopBgState::default()
+                    };
+                    snapshot
+                };
+                if let Some((title, body)) = format_deadline_alert_body(&bg_snapshot) {
+                    let _ = send_windows_toast(&startup_app, &title, &body);
+                } else {
+                    let body = if start_in_background {
+                        "Ứng dụng đã tự khởi động cùng Windows. Hãy mở khay hệ thống để kiểm tra hạn báo cáo hôm nay."
+                    } else {
+                        "Hãy kiểm tra lịch báo cáo và các văn bản sắp đến hạn hôm nay."
+                    };
+                    let _ = send_windows_toast(
+                        &startup_app,
+                        "QLVB PRO — Nhắc kiểm tra lịch báo cáo",
+                        body,
+                    );
+                }
+            });
 
             spawn_background_scheduler(app.handle().clone());
             Ok(())

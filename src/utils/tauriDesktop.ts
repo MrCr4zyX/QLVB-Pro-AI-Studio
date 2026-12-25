@@ -8,6 +8,7 @@ export interface DesktopAppSettings {
   unloadWebviewOnHide: boolean;
   autostartEnabled: boolean;
   notifyEnabled: boolean;
+  notifyOnStartup: boolean;
   bgSyncEnabled: boolean;
   bgSyncIntervalMin: number;
 }
@@ -80,16 +81,32 @@ export async function syncDesktopBgState(payload: DesktopBgStatePayload): Promis
   await invokeTauri('sync_desktop_bg_state', { payload });
 }
 
-export async function sendDesktopToast(title: string, body: string): Promise<boolean> {
+export async function sendDesktopToastDetailed(
+  title: string,
+  body: string
+): Promise<{ ok: boolean; error?: string }> {
   const tauri = getTauriGlobal();
-  if (!tauri?.core?.invoke) return false;
+  if (!tauri?.core?.invoke) {
+    return { ok: false, error: 'Chưa kết nối được cầu nối Tauri Desktop.' };
+  }
   try {
     await tauri.core.invoke('send_desktop_toast', { title, body });
-    return true;
+    return { ok: true };
   } catch (err) {
     console.warn('QLVB Desktop toast failed:', err);
-    return false;
+    const msg =
+      typeof err === 'string'
+        ? err
+        : err instanceof Error
+          ? err.message
+          : 'Lỗi không xác định khi gửi thông báo Windows.';
+    return { ok: false, error: msg };
   }
+}
+
+export async function sendDesktopToast(title: string, body: string): Promise<boolean> {
+  const res = await sendDesktopToastDetailed(title, body);
+  return res.ok;
 }
 
 export async function hideDesktopWindowToTray(): Promise<void> {

@@ -5,7 +5,7 @@ import {
   getDesktopSettings,
   hideDesktopWindowToTray,
   isTauriDesktop,
-  sendDesktopToast,
+  sendDesktopToastDetailed,
   updateDesktopSettings,
 } from '../../utils/tauriDesktop';
 import { showToast } from '../AppFeedback';
@@ -42,14 +42,18 @@ export const DesktopAppCard: React.FC = () => {
   };
 
   const handleTestToast = async () => {
-    const ok = await sendDesktopToast(
+    const res = await sendDesktopToastDetailed(
       'QLVB PRO Desktop',
       'Thông báo Windows hoạt động bình thường ngay cả khi đã thu gọn giải phóng RAM!'
     );
-    if (ok) {
-      showToast('Đã gửi thông báo Windows Toast thử nghiệm.', 'success');
+    if (res.ok) {
+      showToast('Đã gửi thông báo Windows thử nghiệm.', 'success');
     } else {
-      showToast('Không gửi được thông báo Windows.', 'error');
+      const detail = res.error ? ` ${res.error}` : '';
+      showToast(
+        `Không gửi được thông báo Windows.${detail} Kiểm tra Settings → System → Notifications hoặc tắt Do Not Disturb.`,
+        'error'
+      );
     }
   };
 
@@ -187,6 +191,35 @@ export const DesktopAppCard: React.FC = () => {
           />
         </label>
 
+        {/* Toggle 4b: Startup / Windows login reminder */}
+        <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-200 hover:bg-blue-50/30 cursor-pointer transition-colors">
+          <div className="flex items-start gap-2.5">
+            <BellRing className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="text-xs font-bold text-slate-800">
+                Nhắc kiểm tra mỗi lần mở ứng dụng / đăng nhập máy tính
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Tự hiện thông báo tóm tắt hạn báo cáo (hoặc nhắc kiểm tra lịch hôm nay) sau khi mở app hoặc đăng nhập Windows.
+              </div>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            disabled={isSaving || !settings.notifyEnabled}
+            checked={settings.notifyOnStartup ?? true}
+            onChange={(e) =>
+              void applyPatch(
+                { notifyOnStartup: e.target.checked },
+                e.target.checked
+                  ? 'Đã bật nhắc kiểm tra khi mở app / đăng nhập Windows.'
+                  : 'Đã tắt nhắc kiểm tra khi mở app.'
+              )
+            }
+            className="w-4 h-4 mt-0.5 accent-sky-600 rounded cursor-pointer shrink-0"
+          />
+        </label>
+
         {/* Toggle 5: Background Google Sheets polling */}
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70">
           <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-[220px]">
@@ -221,6 +254,8 @@ export const DesktopAppCard: React.FC = () => {
             <option value={10}>Mỗi 10 phút</option>
             <option value={15}>Mỗi 15 phút</option>
             <option value={30}>Mỗi 30 phút</option>
+            <option value={60}>Mỗi 1 tiếng</option>
+            <option value={1440}>Mỗi 1 ngày</option>
           </select>
         </div>
 

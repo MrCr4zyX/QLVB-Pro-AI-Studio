@@ -50,7 +50,7 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, GetWindowRect, LoadCursorW, LoadIconW, PostMessageW,
+    GetCursorPos, GetMessageW, GetWindowRect, KillTimer, LoadCursorW, LoadIconW, PostMessageW,
     PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
     TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, HWND_BOTTOM, IDC_ARROW, IDI_APPLICATION,
     MF_SEPARATOR, MF_STRING, MSG, SC_MINIMIZE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
@@ -74,6 +74,7 @@ const WM_APP_SYNC_DONE: u32 = WM_APP + 2;
 
 const TIMER_WATCHDOG: usize = 1;
 const TIMER_AUTO_SYNC: usize = 2;
+const TIMER_STARTUP_NOTIFY: usize = 3;
 
 const TRAY_CMD_SHOW: usize = 1001;
 const TRAY_CMD_SYNC: usize = 1002;
@@ -538,6 +539,25 @@ impl WidgetApp {
         self.show_balloon("QLVB PRO — Cảnh báo hạn báo cáo", &body);
     }
 
+    fn send_startup_reminder(&mut self) {
+        if !self.config.notify_enabled || !self.tray_added {
+            return;
+        }
+        let has_urgent_or_overdue = self.reports.iter().any(|r| {
+            r.precision == "day"
+                && r.completed_date.is_none()
+                && (r.tag == ReportTag::Overdue || r.tag == ReportTag::Urgent)
+        });
+        if has_urgent_or_overdue {
+            self.maybe_send_tray_alert();
+        } else {
+            self.show_balloon(
+                "QLVB Calendar — Nhắc kiểm tra lịch",
+                "Đã khởi động. Hãy mở lịch để kiểm tra hạn báo cáo hôm nay.",
+            );
+        }
+    }
+
     fn show_balloon(&self, title: &str, body: &str) {
         unsafe {
             let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
@@ -655,7 +675,7 @@ impl WidgetApp {
     }
 
     fn reset_auto_sync_timer(&self) {
-        let mins = self.config.sync_interval_min.clamp(1, 120);
+        let mins = self.config.sync_interval_min.clamp(1, 1440);
         unsafe {
             SetTimer(self.hwnd, TIMER_AUTO_SYNC, mins * 60 * 1000, None);
         }
@@ -1328,6 +1348,9 @@ unsafe extern "system" fn main_wndproc(
                 APP.with(|cell| {
                     if let Ok(mut guard) = cell.try_borrow_mut() {
                         if let Some(ref mut app) = *guard {
+                            if !app.tray_added {
+                                app.add_tray_icon();
+                            }
                             let cur_day = today_iso();
                             if cur_day != app.last_day_iso {
                                 app.last_day_iso = cur_day;
@@ -1348,6 +1371,18 @@ unsafe extern "system" fn main_wndproc(
                             if !app.config.web_app_url.is_empty() && !app.config.secret.is_empty() {
                                 app.start_sync(None, None);
                             }
+                        }
+                    }
+                });
+            } else if wparam == TIMER_STARTUP_NOTIFY {
+                KillTimer(hwnd, TIMER_STARTUP_NOTIFY);
+                APP.with(|cell| {
+                    if let Ok(mut guard) = cell.try_borrow_mut() {
+                        if let Some(ref mut app) = *guard {
+                            if !app.tray_added {
+                                app.add_tray_icon();
+                            }
+                            app.send_startup_reminder();
                         }
                     }
                 });
@@ -1466,10 +1501,8 @@ fn main() {
         app.render_and_present(None);
         app.reset_auto_sync_timer();
         SetTimer(hwnd, TIMER_WATCHDOG, 3000, None);
+        SetTimer(hwnd, TIMER_STARTUP_NOTIFY, 4000, None);
 
-        if !app.reports.is_empty() {
-            app.maybe_send_tray_alert();
-        }
         if !app.config.web_app_url.is_empty() && !app.config.secret.is_empty() {
             app.start_sync(None, None);
         }
