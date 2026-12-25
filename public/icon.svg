@@ -28,9 +28,9 @@
     <!-- Folded corner effect -->
     <path d="M316 110 L366 160 H326 A10 10 0 0 1 316 150 Z" fill="#cbd5e1" />
     
-    <!-- Red ribbon banner K02 -->
-    <rect x="170" y="150" width="76" height="28" rx="6" fill="#dc2626" />
-    <text x="208" y="170" fill="#ffffff" font-family="system-ui, sans-serif" font-size="16" font-weight="900" text-anchor="middle" letter-spacing="1">K02</text>
+    <!-- Red ribbon banner QLVB -->
+    <rect x="170" y="150" width="84" height="28" rx="6" fill="#dc2626" />
+    <text x="212" y="170" fill="#ffffff" font-family="system-ui, sans-serif" font-size="15" font-weight="900" text-anchor="middle" letter-spacing="1">QLVB</text>
     
     <!-- Document lines -->
     <rect x="170" y="200" width="172" height="10" rx="5" fill="#94a3b8" />

@@ -99,6 +99,8 @@ pub struct RenderInput<'a> {
     pub bottom_panel: BottomPanel,
     pub list_mode: ListMode,
     pub scroll_y: f32,
+    pub summary_scroll_y: f32,
+    pub hover_summary: bool,
     pub syncing: bool,
     pub status_banner: &'a str,
     pub status_is_error: bool,
@@ -108,6 +110,8 @@ pub struct RenderInput<'a> {
 pub struct RenderResult {
     pub hits: Vec<HitRegion>,
     pub max_scroll: f32,
+    pub summary_rect: Option<(f32, f32, f32, f32)>,
+    pub summary_max_scroll: f32,
 }
 
 pub struct GdiPlusGuard(usize);
@@ -287,6 +291,7 @@ struct TextCmd {
     h_align: i32,
     v_align: i32,
     wrap: bool,
+    scroll_offset_y: i32,
     clip: Option<(i32, i32, i32, i32)>,
 }
 
@@ -389,7 +394,7 @@ impl TextEnv {
         weight: i32,
     ) -> (Vec<String>, i32) {
         let (_, raw_h) = self.extent("Ag", size_px, weight);
-        let step_y = ((raw_h as f32) * 1.16).round().max(raw_h as f32) as i32;
+        let step_y = ((raw_h as f32) * 1.22).round().max(raw_h as f32) as i32;
         if text.is_empty() {
             return (Vec::new(), step_y);
         }
@@ -434,15 +439,26 @@ impl TextEnv {
         (lines, step_y)
     }
 
-    unsafe fn measure_height(&mut self, text: &str, max_w: f32, size_px: f32, bold: bool) -> f32 {
+    unsafe fn measure_height_w(
+        &mut self,
+        text: &str,
+        max_w: f32,
+        size_px: f32,
+        weight: i32,
+    ) -> (f32, f32) {
         let s_px = size_px.round().max(8.0) as i32;
-        let weight = if bold { FW_BOLD } else { FW_REGULAR };
         if text.is_empty() {
-            return size_px * 1.25;
+            let lh = size_px * 1.25;
+            return (lh, lh);
         }
         let (lines, step_y) = self.wrap_lines(text, max_w.round() as i32, s_px, weight);
         let n = lines.len().max(1) as i32;
-        (n * step_y) as f32
+        ((n * step_y) as f32, step_y as f32)
+    }
+
+    unsafe fn measure_height(&mut self, text: &str, max_w: f32, size_px: f32, bold: bool) -> f32 {
+        let weight = if bold { FW_BOLD } else { FW_REGULAR };
+        self.measure_height_w(text, max_w, size_px, weight).0
     }
 }
 
@@ -478,6 +494,43 @@ fn push_text(
     wrap: bool,
     clip: Option<(f32, f32, f32, f32)>,
 ) {
+    push_text_scrolled(
+        cmds,
+        text,
+        x,
+        y,
+        w,
+        h,
+        size_px,
+        weight,
+        color,
+        shadow_color,
+        h_align,
+        v_align,
+        wrap,
+        0,
+        clip,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_text_scrolled(
+    cmds: &mut Vec<TextCmd>,
+    text: &str,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    size_px: f32,
+    weight: i32,
+    color: u32,
+    shadow_color: Option<u32>,
+    h_align: i32,
+    v_align: i32,
+    wrap: bool,
+    scroll_offset_y: i32,
+    clip: Option<(f32, f32, f32, f32)>,
+) {
     if text.is_empty() || w <= 1.0 || h <= 1.0 {
         return;
     }
@@ -494,6 +547,7 @@ fn push_text(
         h_align,
         v_align,
         wrap,
+        scroll_offset_y,
         clip: clip.map(|(cx, cy, cw, ch)| {
             (
                 cx.round() as i32,
@@ -559,7 +613,7 @@ unsafe fn draw_cmd_onto_dc(
         let start_y = match cmd.v_align {
             ALIGN_CENTER => cmd.y + ((cmd.h - total_h) / 2).max(0),
             _ => cmd.y,
-        } + dy_offset;
+        } + dy_offset - cmd.scroll_offset_y;
         for (idx, line) in lines.iter().enumerate() {
             let ly = start_y + (idx as i32) * step_y;
             if ly >= clip_rc.bottom || ly + step_y <= clip_rc.top {
@@ -927,6 +981,8 @@ fn format_sync_subtitle(cfg: &WidgetConfig, syncing: bool) -> String {
 pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
     let mut hits = Vec::new();
     let mut max_scroll = 0.0f32;
+    let mut summary_rect: Option<(f32, f32, f32, f32)> = None;
+    let mut summary_max_scroll = 0.0f32;
     let w = input.width as i32;
     let h = input.height as i32;
     let s = input.scale;
@@ -945,13 +1001,13 @@ pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
         ) != 0
             || bmp.is_null()
         {
-            return RenderResult { hits, max_scroll };
+            return RenderResult { hits, max_scroll, summary_rect, summary_max_scroll };
         }
 
         let mut g: *mut GpGraphics = null_mut();
         if GdipGetImageGraphicsContext(bmp as *mut GpImage, &mut g) != 0 || g.is_null() {
             GdipDisposeImage(bmp as *mut GpImage);
-            return RenderResult { hits, max_scroll };
+            return RenderResult { hits, max_scroll, summary_rect, summary_max_scroll };
         }
 
         GdipSetSmoothingMode(g, SMOOTHING_ANTI_ALIAS);
@@ -1009,7 +1065,7 @@ pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
             let mut g2: *mut GpGraphics = null_mut();
             if GdipGetImageGraphicsContext(bmp as *mut GpImage, &mut g2) == 0 && !g2.is_null() {
                 GdipSetSmoothingMode(g2, SMOOTHING_ANTI_ALIAS);
-                max_scroll = render_full_detail_overlay(
+                let (d_max, s_rect, s_max) = render_full_detail_overlay(
                     g2,
                     &pal,
                     input,
@@ -1020,6 +1076,9 @@ pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
                     &mut text_env,
                     &mut text_cmds,
                 );
+                max_scroll = d_max;
+                summary_rect = s_rect;
+                summary_max_scroll = s_max;
                 GdipDeleteGraphics(g2);
                 flush_text_cmds(buf_bgra, input.width, input.height, is_wp, &text_cmds, &mut text_env);
             }
@@ -1028,7 +1087,7 @@ pub fn render_widget(buf_bgra: &mut [u8], input: &RenderInput) -> RenderResult {
         GdipDisposeImage(bmp as *mut GpImage);
     }
 
-    RenderResult { hits, max_scroll }
+    RenderResult { hits, max_scroll, summary_rect, summary_max_scroll }
 }
 
 unsafe fn render_calendar_section(
@@ -2031,7 +2090,7 @@ unsafe fn render_full_detail_overlay(
     hits: &mut Vec<HitRegion>,
     text_env: &mut TextEnv,
     text_cmds: &mut Vec<TextCmd>,
-) -> f32 {
+) -> (f32, Option<(f32, f32, f32, f32)>, f32) {
     let s = input.scale;
     let is_light = input.config.theme == "light";
     let overlay_bg = if is_light {
@@ -2156,7 +2215,7 @@ unsafe fn render_full_detail_overlay(
     });
 
     let Some(rep) = input.selected_report_idx.and_then(|i| input.reports.get(i)) else {
-        return 0.0;
+        return (0.0, None, 0.0);
     };
 
     let tc = tag_color(pal, rep.tag);
@@ -2289,17 +2348,39 @@ unsafe fn render_full_detail_overlay(
     let min_box_h = 46.0 * s;
 
     let mut heights = Vec::with_capacity(rows.len());
+    let mut summary_full_h = 0.0f32;
+    let mut summary_max_scroll = 0.0f32;
+    let mut summary_rect: Option<(f32, f32, f32, f32)> = None;
     let mut total_h = 0.0f32;
     for row in &rows {
         let bh = match row {
             DetailRow::Pair { left_val, right_val, .. } => {
-                let lh = text_env.measure_height(left_val, half_w - inner_pad_x * 2.0, val_size, true);
-                let rh = text_env.measure_height(right_val, half_w - inner_pad_x * 2.0, val_size, true);
-                (22.0 * s + lh.max(rh) + 9.0 * s).max(min_box_h)
+                let (lh, _) = text_env.measure_height_w(left_val, half_w - inner_pad_x * 2.0, val_size, FW_SEMIBOLD);
+                let (rh, _) = text_env.measure_height_w(right_val, half_w - inner_pad_x * 2.0, val_size, FW_SEMIBOLD);
+                (21.0 * s + lh.max(rh) + 10.0 * s).max(min_box_h)
             }
-            DetailRow::Single { val, .. } => {
-                let vh = text_env.measure_height(val, content_w - inner_pad_x * 2.0, val_size, true);
-                (22.0 * s + vh + 10.0 * s).max(min_box_h)
+            DetailRow::Single { lbl, val } => {
+                let is_summary = *lbl == "TRÍCH YẾU NỘI DUNG";
+                let (vh, step_y) = text_env.measure_height_w(val, content_w - inner_pad_x * 2.0, val_size, FW_SEMIBOLD);
+                if is_summary {
+                    let max_visible_vh = step_y * 4.0;
+                    if vh > max_visible_vh + 1.0 {
+                        let (scroll_vh, _) = text_env.measure_height_w(
+                            val,
+                            content_w - inner_pad_x * 2.0 - 6.0 * s,
+                            val_size,
+                            FW_SEMIBOLD,
+                        );
+                        summary_full_h = scroll_vh;
+                        summary_max_scroll = (scroll_vh - max_visible_vh).max(0.0);
+                        (21.0 * s + max_visible_vh + 11.0 * s).max(min_box_h)
+                    } else {
+                        summary_full_h = vh;
+                        (21.0 * s + vh + 11.0 * s).max(min_box_h)
+                    }
+                } else {
+                    (21.0 * s + vh + 11.0 * s).max(min_box_h)
+                }
             }
         };
         heights.push(bh);
@@ -2308,19 +2389,25 @@ unsafe fn render_full_detail_overlay(
     total_h = (total_h - row_gap).max(0.0);
     let max_scroll = (total_h - body_h).max(0.0);
     let scroll = input.scroll_y.clamp(0.0, max_scroll);
+    let sum_scroll = input.summary_scroll_y.clamp(0.0, summary_max_scroll);
 
     let mut fy = body_y - scroll;
     for (row, bh) in rows.iter().zip(heights.iter()) {
         if fy + bh >= body_y && fy <= body_y + body_h {
-            let mut draw_field_card = |x: f32, y: f32, w: f32, h: f32, lbl: &str, val: &str| {
+            let mut draw_field_card = |x: f32, y: f32, w: f32, h: f32, lbl: &str, val: &str, is_scrollable_summary: bool| {
                 let cy0 = y.max(body_y);
                 let cy1 = (y + h).min(body_y + body_h);
                 if cy1 <= cy0 {
                     return;
                 }
+                let active_bdr = if is_scrollable_summary && input.hover_summary {
+                    pal.accent_border
+                } else {
+                    card_border
+                };
                 if y >= body_y && y + h <= body_y + body_h {
                     fill_round_rect(g, x, y, w, h, 8.5 * s, card_bg);
-                    stroke_round_rect(g, x, y, w, h, 8.5 * s, card_border, 1.0);
+                    stroke_round_rect(g, x, y, w, h, 8.5 * s, active_bdr, if is_scrollable_summary && input.hover_summary { 1.2 } else { 1.0 });
                 } else {
                     fill_round_rect(g, x, cy0, w, cy1 - cy0, 6.0 * s, card_bg);
                 }
@@ -2329,7 +2416,7 @@ unsafe fn render_full_detail_overlay(
                     lbl,
                     x + inner_pad_x,
                     y + 6.0 * s,
-                    w - inner_pad_x * 2.0,
+                    w - inner_pad_x * 2.0 - if is_scrollable_summary { 64.0 * s } else { 0.0 },
                     13.0 * s,
                     lbl_size,
                     FW_BOLD,
@@ -2340,13 +2427,47 @@ unsafe fn render_full_detail_overlay(
                     false,
                     body_clip,
                 );
-                push_text(
+                if is_scrollable_summary {
+                    summary_rect = Some((x, cy0, w, cy1 - cy0));
+                    push_text(
+                        text_cmds,
+                        "Cuộn xem ↕",
+                        x + w - inner_pad_x - 66.0 * s,
+                        y + 6.0 * s,
+                        66.0 * s,
+                        13.0 * s,
+                        8.8 * s,
+                        FW_SEMIBOLD,
+                        if input.hover_summary { pal.accent } else { pal.text_muted },
+                        None,
+                        ALIGN_FAR,
+                        ALIGN_CENTER,
+                        false,
+                        body_clip,
+                    );
+                }
+                let text_x = x + inner_pad_x;
+                let text_y = y + 20.5 * s;
+                let text_w = w - inner_pad_x * 2.0 - if is_scrollable_summary { 6.0 * s } else { 0.0 };
+                let text_h = (h - 27.5 * s).max(16.0 * s);
+                let text_clip = if is_scrollable_summary {
+                    let top = text_y.max(body_y);
+                    let bot = (text_y + text_h).min(body_y + body_h);
+                    if bot > top {
+                        Some((text_x, top, text_w, bot - top))
+                    } else {
+                        body_clip
+                    }
+                } else {
+                    body_clip
+                };
+                push_text_scrolled(
                     text_cmds,
                     val,
-                    x + inner_pad_x,
-                    y + 20.5 * s,
-                    w - inner_pad_x * 2.0,
-                    (h - 26.0 * s).max(16.0 * s),
+                    text_x,
+                    text_y,
+                    text_w,
+                    text_h,
                     val_size,
                     FW_SEMIBOLD,
                     pal.text_primary,
@@ -2354,16 +2475,31 @@ unsafe fn render_full_detail_overlay(
                     ALIGN_NEAR,
                     ALIGN_NEAR,
                     true,
-                    body_clip,
+                    if is_scrollable_summary { sum_scroll.round() as i32 } else { 0 },
+                    text_clip,
                 );
+                if is_scrollable_summary && y >= body_y && y + h <= body_y + body_h {
+                    draw_scrollbar(
+                        g,
+                        x + w - 5.5 * s,
+                        text_y,
+                        text_h,
+                        sum_scroll,
+                        summary_max_scroll,
+                        summary_full_h,
+                        pal,
+                        s,
+                    );
+                }
             };
             match row {
                 DetailRow::Pair { left_lbl, left_val, right_lbl, right_val } => {
-                    draw_field_card(pad, fy, half_w, *bh, left_lbl, left_val);
-                    draw_field_card(pad + half_w + col_gap, fy, half_w, *bh, right_lbl, right_val);
+                    draw_field_card(pad, fy, half_w, *bh, left_lbl, left_val, false);
+                    draw_field_card(pad + half_w + col_gap, fy, half_w, *bh, right_lbl, right_val, false);
                 }
                 DetailRow::Single { lbl, val } => {
-                    draw_field_card(pad, fy, content_w, *bh, lbl, val);
+                    let is_sc_sum = *lbl == "TRÍCH YẾU NỘI DUNG" && summary_max_scroll > 0.0;
+                    draw_field_card(pad, fy, content_w, *bh, lbl, val, is_sc_sum);
                 }
             }
         }
@@ -2371,7 +2507,7 @@ unsafe fn render_full_detail_overlay(
     }
 
     draw_scrollbar(g, fw - 5.5 * s, body_y, body_h, scroll, max_scroll, total_h, pal, s);
-    max_scroll
+    (max_scroll, summary_rect, summary_max_scroll)
 }
 
 unsafe fn draw_scrollbar(

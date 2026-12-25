@@ -164,6 +164,10 @@ struct WidgetApp {
     list_mode: ListMode,
     scroll_y: f32,
     max_scroll: f32,
+    summary_scroll_y: f32,
+    summary_max_scroll: f32,
+    summary_rect: Option<(f32, f32, f32, f32)>,
+    hover_summary: bool,
     syncing: bool,
     status_banner: String,
     status_is_error: bool,
@@ -235,6 +239,10 @@ impl WidgetApp {
             list_mode: ListMode::Day,
             scroll_y: 0.0,
             max_scroll: 0.0,
+            summary_scroll_y: 0.0,
+            summary_max_scroll: 0.0,
+            summary_rect: None,
+            hover_summary: false,
             syncing: false,
             status_banner: String::new(),
             status_is_error: false,
@@ -347,6 +355,8 @@ impl WidgetApp {
             bottom_panel: self.bottom_panel,
             list_mode: self.list_mode,
             scroll_y: self.scroll_y,
+            summary_scroll_y: self.summary_scroll_y,
+            hover_summary: self.hover_summary,
             syncing: self.syncing,
             status_banner: &self.status_banner,
             status_is_error: self.status_is_error,
@@ -357,6 +367,9 @@ impl WidgetApp {
         self.hits = result.hits;
         self.max_scroll = result.max_scroll;
         self.scroll_y = self.scroll_y.clamp(0.0, self.max_scroll);
+        self.summary_rect = result.summary_rect;
+        self.summary_max_scroll = result.summary_max_scroll;
+        self.summary_scroll_y = self.summary_scroll_y.clamp(0.0, self.summary_max_scroll);
 
         unsafe {
             let screen_dc = GetDC(null_mut());
@@ -777,12 +790,16 @@ impl WidgetApp {
             HitAction::ClosePanel => {
                 self.bottom_panel = BottomPanel::Closed;
                 self.scroll_y = 0.0;
+                self.summary_scroll_y = 0.0;
+                self.hover_summary = false;
                 self.sync_window_height();
                 self.request_redraw();
             }
             HitAction::BackToList => {
                 self.bottom_panel = BottomPanel::List;
                 self.scroll_y = 0.0;
+                self.summary_scroll_y = 0.0;
+                self.hover_summary = false;
                 self.sync_window_height();
                 self.request_redraw();
             }
@@ -803,6 +820,8 @@ impl WidgetApp {
             HitAction::SelectReport(idx) => {
                 self.selected_report_idx = Some(idx);
                 self.scroll_y = 0.0;
+                self.summary_scroll_y = 0.0;
+                self.hover_summary = false;
                 self.bottom_panel = BottomPanel::Detail;
                 self.sync_window_height();
                 self.request_redraw();
@@ -957,8 +976,16 @@ unsafe extern "system" fn main_wndproc(
                             .rev()
                             .find(|r| r.contains(mx, my))
                             .map(|r| r.action.clone());
-                        if next_hover != app.hover_action {
+                        let next_hover_sum = app.bottom_panel == BottomPanel::Detail
+                            && app.summary_max_scroll > 0.0
+                            && app.summary_rect.map_or(false, |(sx, sy, sw, sh)| {
+                                let fx = mx as f32;
+                                let fy = my as f32;
+                                fx >= sx && fx <= sx + sw && fy >= sy && fy <= sy + sh
+                            });
+                        if next_hover != app.hover_action || next_hover_sum != app.hover_summary {
                             app.hover_action = next_hover;
+                            app.hover_summary = next_hover_sum;
                             app.request_redraw();
                         }
                     }
@@ -971,7 +998,10 @@ unsafe extern "system" fn main_wndproc(
                 if let Ok(mut guard) = cell.try_borrow_mut() {
                     if let Some(ref mut app) = *guard {
                         app.tracking_leave = false;
-                        if app.hover_action.take().is_some() {
+                        let changed_act = app.hover_action.take().is_some();
+                        let changed_sum = app.hover_summary;
+                        app.hover_summary = false;
+                        if changed_act || changed_sum {
                             app.request_redraw();
                         }
                     }
@@ -1046,9 +1076,30 @@ unsafe extern "system" fn main_wndproc(
         }
         WM_MOUSEWHEEL => {
             let delta = ((wparam >> 16) & 0xFFFF) as i16 as f32;
+            let sx = (lparam & 0xFFFF) as i16 as i32;
+            let sy = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            GetWindowRect(hwnd, &mut rc);
+            let lx = (sx - rc.left) as f32;
+            let ly = (sy - rc.top) as f32;
             APP.with(|cell| {
                 if let Ok(mut guard) = cell.try_borrow_mut() {
                     if let Some(ref mut app) = *guard {
+                        if app.bottom_panel == BottomPanel::Detail && app.summary_max_scroll > 0.0 {
+                            let over_summary = app.summary_rect.map_or(false, |(rx, ry, rw, rh)| {
+                                lx >= rx && lx <= rx + rw && ly >= ry && ly <= ry + rh
+                            });
+                            if over_summary {
+                                let can_scroll_down = delta < 0.0 && app.summary_scroll_y < app.summary_max_scroll - 0.5;
+                                let can_scroll_up = delta > 0.0 && app.summary_scroll_y > 0.5;
+                                if can_scroll_down || can_scroll_up {
+                                    app.summary_scroll_y = (app.summary_scroll_y - delta * 0.35 * app.scale)
+                                        .clamp(0.0, app.summary_max_scroll);
+                                    app.request_redraw();
+                                    return;
+                                }
+                            }
+                        }
                         if app.bottom_panel != BottomPanel::Closed && app.max_scroll > 0.0 {
                             app.scroll_y = (app.scroll_y - delta * 0.35 * app.scale).clamp(0.0, app.max_scroll);
                             app.request_redraw();
@@ -1067,12 +1118,16 @@ unsafe extern "system" fn main_wndproc(
                                 BottomPanel::Detail => {
                                     app.bottom_panel = BottomPanel::List;
                                     app.scroll_y = 0.0;
+                                    app.summary_scroll_y = 0.0;
+                                    app.hover_summary = false;
                                     app.sync_window_height();
                                     app.request_redraw();
                                 }
                                 BottomPanel::List => {
                                     app.bottom_panel = BottomPanel::Closed;
                                     app.scroll_y = 0.0;
+                                    app.summary_scroll_y = 0.0;
+                                    app.hover_summary = false;
                                     app.sync_window_height();
                                     app.request_redraw();
                                 }

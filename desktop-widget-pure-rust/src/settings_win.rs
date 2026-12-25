@@ -36,8 +36,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetSystemMetrics, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, LoadCursorW, LoadIconW, PostMessageW, RegisterClassW,
     SendMessageW, SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow, ES_AUTOHSCROLL,
-    ES_MULTILINE, ES_PASSWORD, IDC_ARROW, SM_CXSCREEN, SM_CYSCREEN, SWP_NOSIZE, SWP_NOZORDER,
-    SW_SHOW, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    ES_MULTILINE, ES_PASSWORD, IDC_ARROW, SM_CXSCREEN, SM_CYSCREEN, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SW_HIDE, SW_SHOW, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEMOVE, WM_PAINT, WM_SETFONT, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_POPUP,
     WS_TABSTOP, WS_VISIBLE,
 };
@@ -112,9 +113,11 @@ const HALF_GAP: f32 = 14.0;
 const HALF_W: f32 = (INNER_W - HALF_GAP) * 0.5;
 const RIGHT_COL_X: f32 = INNER_X + HALF_W + HALF_GAP;
 
-// Card 1: Google Sheets sync (58..282)
+// Card 1: Google Sheets sync (58..282 when expanded, 58..92 when collapsed)
 const C1_Y: f32 = 58.0;
 const C1_H: f32 = 224.0;
+const C1_H_COLLAPSED: f32 = 34.0;
+const C1_COLLAPSE_DELTA: f32 = C1_H - C1_H_COLLAPSED;
 const BUNDLE_Y: f32 = 99.0;
 const BUNDLE_H: f32 = 38.0;
 const BTN_APPLY_Y: f32 = 142.0;
@@ -282,6 +285,7 @@ enum HitId {
     ThemeSun,
     CloseHeader,
     CloseFooter,
+    ToggleSyncSection,
     ApplyBundle,
     ToggleSecret,
     SaveSync,
@@ -327,6 +331,7 @@ struct SettingsCtx {
     edit_font: HFONT,
     edit_brush: HBRUSH,
     secret_hidden: bool,
+    sync_expanded: bool,
     focused_edit: isize,
     status_msg: String,
     status_tone: u8,
@@ -632,10 +637,14 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
         ACTIVE_EDIT_BG.with(|c| c.set(pal.input_gdi));
         ACTIVE_EDIT_FG.with(|c| c.set(pal.input_text_gdi));
 
+        let sync_expanded = cfg.web_app_url.trim().is_empty() || cfg.secret.trim().is_empty();
+        let dy = if sync_expanded { 0.0 } else { -C1_COLLAPSE_DELTA };
+        let logical_h = WIN_H + dy;
+
         let dpi = GetDpiForSystem().max(96) as f32;
         let scale = dpi / 96.0;
         let w = (WIN_W * scale).round() as u32;
-        let h = (WIN_H * scale).round() as u32;
+        let h = (logical_h * scale).round() as u32;
 
         let scr_w = GetSystemMetrics(SM_CXSCREEN);
         let scr_h = GetSystemMetrics(SM_CYSCREEN);
@@ -722,13 +731,18 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
             &cfg.main_app_target,
             ES_AUTOHSCROLL as u32,
             sp(INNER_X + pad_in, scale),
-            sp(MAIN_APP_Y + 4.0, scale),
+            sp(MAIN_APP_Y + dy + 4.0, scale),
             sp(main_app_box_w - pad_in * 2.0, scale),
             sp(MAIN_APP_H - 8.0, scale),
             ID_MAIN_APP_EDIT,
             edit_font,
             2048,
         );
+        if !sync_expanded {
+            ShowWindow(ctrl_bundle, SW_HIDE);
+            ShowWindow(ctrl_url, SW_HIDE);
+            ShowWindow(ctrl_secret, SW_HIDE);
+        }
 
         let data_folder = resolve_data_dir()
             .file_name()
@@ -747,6 +761,7 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
                 edit_font,
                 edit_brush,
                 secret_hidden: true,
+                sync_expanded,
                 focused_edit: 0,
                 status_msg: "Sẵn sàng. Kéo thanh trượt để xem thay đổi trực tiếp trên Widget.".to_string(),
                 status_tone: STATUS_INFO,
@@ -1324,106 +1339,188 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     ctx.hits.push(HitRect { x: close_x, y: btn_y, w: btn_sz, h: btn_sz, id: HitId::CloseHeader });
     ctx.hits.push(HitRect { x: 0.0, y: 0.0, w: moon_x - 6.0, h: HDR_H, id: HitId::DragHeader });
 
-    // 2. CARD 1: Đồng bộ Google Sheets
-    fill_rr(g, CARD_X * s, C1_Y * s, CARD_W * s, C1_H * s, 10.0 * s, pal.card);
-    stroke_rr(g, CARD_X * s, C1_Y * s, CARD_W * s, C1_H * s, 10.0 * s, pal.border_subtle, 1.0);
-    draw_txt(g, family, "ĐỒNG BỘ GOOGLE SHEETS", INNER_X * s, 66.0 * s, INNER_W * s, 15.0 * s, 9.5 * s, true, pal.accent, ALIGN_NEAR, ALIGN_CENTER, false);
-    draw_txt(g, family, "Dán mã nhanh QLVB_SYNC_V1:... hoặc nhập URL & SYNC_SECRET bên dưới", INNER_X * s, 82.0 * s, INNER_W * s, 14.0 * s, 9.2 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    // 2. CARD 1: Đồng bộ Google Sheets (collapsible to save vertical space)
+    let c1_h = if ctx.sync_expanded { C1_H } else { C1_H_COLLAPSED };
+    let dy = if ctx.sync_expanded { 0.0 } else { -C1_COLLAPSE_DELTA };
+    fill_rr(g, CARD_X * s, C1_Y * s, CARD_W * s, c1_h * s, 10.0 * s, pal.card);
+    stroke_rr(g, CARD_X * s, C1_Y * s, CARD_W * s, c1_h * s, 10.0 * s, pal.border_subtle, 1.0);
 
-    let b_bdr = if ctx.focused_edit == ID_BUNDLE_EDIT { pal.accent } else { pal.border };
-    fill_rr(g, INNER_X * s, BUNDLE_Y * s, INNER_W * s, BUNDLE_H * s, 7.0 * s, pal.input);
-    stroke_rr(g, INNER_X * s, BUNDLE_Y * s, INNER_W * s, BUNDLE_H * s, 7.0 * s, b_bdr, if ctx.focused_edit == ID_BUNDLE_EDIT { 1.4 } else { 1.0 });
-
-    draw_button(
-        g,
-        family,
-        pal,
-        s,
-        INNER_X,
-        BTN_APPLY_Y,
-        INNER_W,
-        BTN_APPLY_H,
-        "Giải mã & Đồng bộ nhanh",
-        true,
-        ctx.hover == Some(HitId::ApplyBundle),
-        10.4,
-    );
-    ctx.hits.push(HitRect { x: INNER_X, y: BTN_APPLY_Y, w: INNER_W, h: BTN_APPLY_H, id: HitId::ApplyBundle });
-
-    let u_bdr = if ctx.focused_edit == ID_URL_EDIT { pal.accent } else { pal.border };
-    fill_rr(g, INNER_X * s, URL_Y * s, INNER_W * s, URL_H * s, 7.0 * s, pal.input);
-    stroke_rr(g, INNER_X * s, URL_Y * s, INNER_W * s, URL_H * s, 7.0 * s, u_bdr, if ctx.focused_edit == ID_URL_EDIT { 1.4 } else { 1.0 });
-
-    let sec_box_w = INNER_W - TOGGLE_SEC_W - 6.0;
-    let s_bdr = if ctx.focused_edit == ID_SECRET_EDIT { pal.accent } else { pal.border };
-    fill_rr(g, INNER_X * s, SECRET_Y * s, sec_box_w * s, SECRET_H * s, 7.0 * s, pal.input);
-    stroke_rr(g, INNER_X * s, SECRET_Y * s, sec_box_w * s, SECRET_H * s, 7.0 * s, s_bdr, if ctx.focused_edit == ID_SECRET_EDIT { 1.4 } else { 1.0 });
-
-    let tog_x = INNER_X + sec_box_w + 6.0;
-    draw_button(
-        g,
-        family,
-        pal,
-        s,
-        tog_x,
-        SECRET_Y,
-        TOGGLE_SEC_W,
-        SECRET_H,
-        if ctx.secret_hidden { "Hiện" } else { "Ẩn" },
-        false,
-        ctx.hover == Some(HitId::ToggleSecret),
-        10.0,
-    );
-    ctx.hits.push(HitRect { x: tog_x, y: SECRET_Y, w: TOGGLE_SEC_W, h: SECRET_H, id: HitId::ToggleSecret });
-
-    draw_button(
-        g,
-        family,
-        pal,
-        s,
-        INNER_X,
-        BTN_SAVE_Y,
-        INNER_W,
-        BTN_SAVE_H,
-        "Lưu & Kéo dữ liệu",
-        false,
-        ctx.hover == Some(HitId::SaveSync),
-        10.4,
-    );
-    ctx.hits.push(HitRect { x: INNER_X, y: BTN_SAVE_Y, w: INNER_W, h: BTN_SAVE_H, id: HitId::SaveSync });
-
-    let st_col = match ctx.status_tone {
-        STATUS_SUCCESS => pal.success,
-        STATUS_ERROR => pal.error,
-        _ => pal.text_muted,
-    };
+    let sync_tog_w = if ctx.sync_expanded { 74.0 } else { 82.0 };
+    let sync_tog_h = 20.0;
+    let sync_tog_x = INNER_X + INNER_W - sync_tog_w;
+    let sync_tog_y = if ctx.sync_expanded { 63.0 } else { C1_Y + (C1_H_COLLAPSED - sync_tog_h) * 0.5 };
+    let title_y = if ctx.sync_expanded { 66.0 } else { C1_Y + (C1_H_COLLAPSED - 15.0) * 0.5 };
     draw_txt(
         g,
         family,
-        &ctx.status_msg,
+        "ĐỒNG BỘ GOOGLE SHEETS",
         INNER_X * s,
-        STATUS_Y * s,
-        INNER_W * s,
-        STATUS_H * s,
-        9.4 * s,
-        ctx.status_tone != STATUS_INFO,
-        st_col,
+        title_y * s,
+        190.0 * s,
+        15.0 * s,
+        9.5 * s,
+        true,
+        pal.accent,
         ALIGN_NEAR,
         ALIGN_CENTER,
-        true,
+        false,
     );
+    if !ctx.sync_expanded {
+        let is_conn = !ctx.web_app_url.trim().is_empty() && !ctx.secret.trim().is_empty();
+        let (summary_lbl, summary_col) = if ctx.status_tone == STATUS_ERROR {
+            ("Có lỗi · bấm mở", pal.error)
+        } else if is_conn {
+            ("• Đã kết nối", pal.success)
+        } else {
+            ("• Chưa cấu hình", pal.text_muted)
+        };
+        draw_txt(
+            g,
+            family,
+            summary_lbl,
+            (INNER_X + 168.0) * s,
+            title_y * s,
+            (sync_tog_x - (INNER_X + 172.0)).max(40.0) * s,
+            15.0 * s,
+            9.2 * s,
+            false,
+            summary_col,
+            ALIGN_NEAR,
+            ALIGN_CENTER,
+            false,
+        );
+    }
+    draw_button(
+        g,
+        family,
+        pal,
+        s,
+        sync_tog_x,
+        sync_tog_y,
+        sync_tog_w,
+        sync_tog_h,
+        if ctx.sync_expanded { "Thu gọn ▴" } else { "Mở rộng ▾" },
+        false,
+        ctx.hover == Some(HitId::ToggleSyncSection),
+        9.3,
+    );
+    ctx.hits.push(HitRect {
+        x: INNER_X,
+        y: C1_Y,
+        w: INNER_W,
+        h: if ctx.sync_expanded { 26.0 } else { C1_H_COLLAPSED },
+        id: HitId::ToggleSyncSection,
+    });
+
+    if ctx.sync_expanded {
+        draw_txt(g, family, "Dán mã nhanh QLVB_SYNC_V1:... hoặc nhập URL & SYNC_SECRET bên dưới", INNER_X * s, 82.0 * s, INNER_W * s, 14.0 * s, 9.2 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+
+        let b_bdr = if ctx.focused_edit == ID_BUNDLE_EDIT { pal.accent } else { pal.border };
+        fill_rr(g, INNER_X * s, BUNDLE_Y * s, INNER_W * s, BUNDLE_H * s, 7.0 * s, pal.input);
+        stroke_rr(g, INNER_X * s, BUNDLE_Y * s, INNER_W * s, BUNDLE_H * s, 7.0 * s, b_bdr, if ctx.focused_edit == ID_BUNDLE_EDIT { 1.4 } else { 1.0 });
+
+        draw_button(
+            g,
+            family,
+            pal,
+            s,
+            INNER_X,
+            BTN_APPLY_Y,
+            INNER_W,
+            BTN_APPLY_H,
+            "Giải mã & Đồng bộ nhanh",
+            true,
+            ctx.hover == Some(HitId::ApplyBundle),
+            10.4,
+        );
+        ctx.hits.push(HitRect { x: INNER_X, y: BTN_APPLY_Y, w: INNER_W, h: BTN_APPLY_H, id: HitId::ApplyBundle });
+
+        let u_bdr = if ctx.focused_edit == ID_URL_EDIT { pal.accent } else { pal.border };
+        fill_rr(g, INNER_X * s, URL_Y * s, INNER_W * s, URL_H * s, 7.0 * s, pal.input);
+        stroke_rr(g, INNER_X * s, URL_Y * s, INNER_W * s, URL_H * s, 7.0 * s, u_bdr, if ctx.focused_edit == ID_URL_EDIT { 1.4 } else { 1.0 });
+
+        let sec_box_w = INNER_W - TOGGLE_SEC_W - 6.0;
+        let s_bdr = if ctx.focused_edit == ID_SECRET_EDIT { pal.accent } else { pal.border };
+        fill_rr(g, INNER_X * s, SECRET_Y * s, sec_box_w * s, SECRET_H * s, 7.0 * s, pal.input);
+        stroke_rr(g, INNER_X * s, SECRET_Y * s, sec_box_w * s, SECRET_H * s, 7.0 * s, s_bdr, if ctx.focused_edit == ID_SECRET_EDIT { 1.4 } else { 1.0 });
+
+        let tog_x = INNER_X + sec_box_w + 6.0;
+        draw_button(
+            g,
+            family,
+            pal,
+            s,
+            tog_x,
+            SECRET_Y,
+            TOGGLE_SEC_W,
+            SECRET_H,
+            if ctx.secret_hidden { "Hiện" } else { "Ẩn" },
+            false,
+            ctx.hover == Some(HitId::ToggleSecret),
+            10.0,
+        );
+        ctx.hits.push(HitRect { x: tog_x, y: SECRET_Y, w: TOGGLE_SEC_W, h: SECRET_H, id: HitId::ToggleSecret });
+
+        draw_button(
+            g,
+            family,
+            pal,
+            s,
+            INNER_X,
+            BTN_SAVE_Y,
+            INNER_W,
+            BTN_SAVE_H,
+            "Lưu & Kéo dữ liệu",
+            false,
+            ctx.hover == Some(HitId::SaveSync),
+            10.4,
+        );
+        ctx.hits.push(HitRect { x: INNER_X, y: BTN_SAVE_Y, w: INNER_W, h: BTN_SAVE_H, id: HitId::SaveSync });
+
+        let st_col = match ctx.status_tone {
+            STATUS_SUCCESS => pal.success,
+            STATUS_ERROR => pal.error,
+            _ => pal.text_muted,
+        };
+        draw_txt(
+            g,
+            family,
+            &ctx.status_msg,
+            INNER_X * s,
+            STATUS_Y * s,
+            INNER_W * s,
+            STATUS_H * s,
+            9.4 * s,
+            ctx.status_tone != STATUS_INFO,
+            st_col,
+            ALIGN_NEAR,
+            ALIGN_CENTER,
+            true,
+        );
+    }
 
     // 3. CARD 2: Kính mờ, Kích thước & Lịch Việt
-    fill_rr(g, CARD_X * s, C2_Y * s, CARD_W * s, C2_H * s, 10.0 * s, pal.card);
-    stroke_rr(g, CARD_X * s, C2_Y * s, CARD_W * s, C2_H * s, 10.0 * s, pal.border_subtle, 1.0);
-    draw_txt(g, family, "KÍNH MỜ, KÍCH THƯỚC & LỊCH VIỆT", INNER_X * s, 299.0 * s, INNER_W * s, 15.0 * s, 9.5 * s, true, pal.accent, ALIGN_NEAR, ALIGN_CENTER, false);
+    let c2_y = C2_Y + dy;
+    let row_blur_y = ROW_BLUR_Y + dy;
+    let row_theme_y = ROW_THEME_Y + dy;
+    let slider_top_lbl_y = SLIDER_TOP_LBL_Y + dy;
+    let slider_top_y = SLIDER_TOP_Y + dy;
+    let slider_mid_lbl_y = SLIDER_MID_LBL_Y + dy;
+    let slider_mid_y = SLIDER_MID_Y + dy;
+    let row_weight_y = ROW_WEIGHT_Y + dy;
+    let tog_lunar_y = TOG_LUNAR_Y + dy;
+    let preview_box_y = PREVIEW_BOX_Y + dy;
+
+    fill_rr(g, CARD_X * s, c2_y * s, CARD_W * s, C2_H * s, 10.0 * s, pal.card);
+    stroke_rr(g, CARD_X * s, c2_y * s, CARD_W * s, C2_H * s, 10.0 * s, pal.border_subtle, 1.0);
+    draw_txt(g, family, "KÍNH MỜ, KÍCH THƯỚC & LỊCH VIỆT", INNER_X * s, (299.0 + dy) * s, INNER_W * s, 15.0 * s, 9.5 * s, true, pal.accent, ALIGN_NEAR, ALIGN_CENTER, false);
 
     let lbl_w = 82.0;
     let seg_x = INNER_X + lbl_w;
     let seg_w = INNER_W - lbl_w;
     let seg_gap = 5.0;
 
-    draw_txt(g, family, "Chế độ mờ", INNER_X * s, ROW_BLUR_Y * s, lbl_w * s, 22.0 * s, 10.0 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Chế độ mờ", INNER_X * s, row_blur_y * s, lbl_w * s, 22.0 * s, 10.0 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
     let b_idx: u8 = match ctx.blur_mode.as_str() {
         "dwm_blur" => 1,
         "acrylic" => 2,
@@ -1433,11 +1530,11 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     for (i, lbl) in ["Mờ nền sâu", "DWM Blur", "Acrylic Win11"].iter().enumerate() {
         let px = seg_x + i as f32 * (p3_w + seg_gap);
         let id = HitId::BlurMode(i as u8);
-        draw_pill_choice(g, family, pal, s, px, ROW_BLUR_Y, p3_w, 22.0, lbl, b_idx == i as u8, ctx.hover.as_ref() == Some(&id));
-        ctx.hits.push(HitRect { x: px, y: ROW_BLUR_Y, w: p3_w, h: 22.0, id });
+        draw_pill_choice(g, family, pal, s, px, row_blur_y, p3_w, 22.0, lbl, b_idx == i as u8, ctx.hover.as_ref() == Some(&id));
+        ctx.hits.push(HitRect { x: px, y: row_blur_y, w: p3_w, h: 22.0, id });
     }
 
-    draw_txt(g, family, "Tông kính", INNER_X * s, ROW_THEME_Y * s, lbl_w * s, 22.0 * s, 10.0 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Tông kính", INNER_X * s, row_theme_y * s, lbl_w * s, 22.0 * s, 10.0 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
     let t_idx: u8 = match ctx.theme.as_str() {
         "light" => 1,
         "clear" => 2,
@@ -1446,38 +1543,38 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     for (i, lbl) in ["Tối", "Sáng", "Trong suốt"].iter().enumerate() {
         let px = seg_x + i as f32 * (p3_w + seg_gap);
         let id = HitId::Theme(i as u8);
-        draw_pill_choice(g, family, pal, s, px, ROW_THEME_Y, p3_w, 22.0, lbl, t_idx == i as u8, ctx.hover.as_ref() == Some(&id));
-        ctx.hits.push(HitRect { x: px, y: ROW_THEME_Y, w: p3_w, h: 22.0, id });
+        draw_pill_choice(g, family, pal, s, px, row_theme_y, p3_w, 22.0, lbl, t_idx == i as u8, ctx.hover.as_ref() == Some(&id));
+        ctx.hits.push(HitRect { x: px, y: row_theme_y, w: p3_w, h: 22.0, id });
     }
 
     // Side-by-side slider row 1: Blur radius | Glass tint
-    draw_txt(g, family, "Độ mờ nền", INNER_X * s, SLIDER_TOP_LBL_Y * s, (HALF_W - 48.0) * s, 14.0 * s, 9.6 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
-    draw_txt(g, family, &format!("{} px", ctx.blur_radius), (INNER_X + HALF_W - 48.0) * s, SLIDER_TOP_LBL_Y * s, 48.0 * s, 14.0 * s, 10.0 * s, true, pal.accent, ALIGN_FAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Độ mờ nền", INNER_X * s, slider_top_lbl_y * s, (HALF_W - 48.0) * s, 14.0 * s, 9.6 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, &format!("{} px", ctx.blur_radius), (INNER_X + HALF_W - 48.0) * s, slider_top_lbl_y * s, 48.0 * s, 14.0 * s, 10.0 * s, true, pal.accent, ALIGN_FAR, ALIGN_CENTER, false);
     let hov_sb = ctx.hover == Some(HitId::SliderBlur) || ctx.dragging_slider == Some(0);
-    draw_slider(g, pal, s, INNER_X, SLIDER_TOP_Y, HALF_W, 16.0, ctx.blur_radius as f32, 36.0, hov_sb);
-    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: SLIDER_TOP_Y - 2.0, w: HALF_W + 8.0, h: 20.0, id: HitId::SliderBlur });
+    draw_slider(g, pal, s, INNER_X, slider_top_y, HALF_W, 16.0, ctx.blur_radius as f32, 36.0, hov_sb);
+    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: slider_top_y - 2.0, w: HALF_W + 8.0, h: 20.0, id: HitId::SliderBlur });
 
-    draw_txt(g, family, "Độ phủ kính", RIGHT_COL_X * s, SLIDER_TOP_LBL_Y * s, (HALF_W - 48.0) * s, 14.0 * s, 9.6 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
-    draw_txt(g, family, &format!("{}%", ctx.tint_pct), (RIGHT_COL_X + HALF_W - 48.0) * s, SLIDER_TOP_LBL_Y * s, 48.0 * s, 14.0 * s, 10.0 * s, true, pal.accent, ALIGN_FAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Độ phủ kính", RIGHT_COL_X * s, slider_top_lbl_y * s, (HALF_W - 48.0) * s, 14.0 * s, 9.6 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, &format!("{}%", ctx.tint_pct), (RIGHT_COL_X + HALF_W - 48.0) * s, slider_top_lbl_y * s, 48.0 * s, 14.0 * s, 10.0 * s, true, pal.accent, ALIGN_FAR, ALIGN_CENTER, false);
     let hov_st = ctx.hover == Some(HitId::SliderTint) || ctx.dragging_slider == Some(1);
-    draw_slider(g, pal, s, RIGHT_COL_X, SLIDER_TOP_Y, HALF_W, 16.0, ctx.tint_pct as f32, 85.0, hov_st);
-    ctx.hits.push(HitRect { x: RIGHT_COL_X - 4.0, y: SLIDER_TOP_Y - 2.0, w: HALF_W + 8.0, h: 20.0, id: HitId::SliderTint });
+    draw_slider(g, pal, s, RIGHT_COL_X, slider_top_y, HALF_W, 16.0, ctx.tint_pct as f32, 85.0, hov_st);
+    ctx.hits.push(HitRect { x: RIGHT_COL_X - 4.0, y: slider_top_y - 2.0, w: HALF_W + 8.0, h: 20.0, id: HitId::SliderTint });
 
     // Side-by-side slider row 2: Widget Zoom (85-130%) | Calendar day numeral size (10-18 px)
-    draw_txt(g, family, "Kích thước Widget", INNER_X * s, SLIDER_MID_LBL_Y * s, (HALF_W - 50.0) * s, 14.0 * s, 9.6 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
-    draw_txt(g, family, &format!("{}%", ctx.zoom_pct), (INNER_X + HALF_W - 50.0) * s, SLIDER_MID_LBL_Y * s, 50.0 * s, 14.0 * s, 10.0 * s, true, pal.accent, ALIGN_FAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Kích thước Widget", INNER_X * s, slider_mid_lbl_y * s, (HALF_W - 50.0) * s, 14.0 * s, 9.6 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, &format!("{}%", ctx.zoom_pct), (INNER_X + HALF_W - 50.0) * s, slider_mid_lbl_y * s, 50.0 * s, 14.0 * s, 10.0 * s, true, pal.accent, ALIGN_FAR, ALIGN_CENTER, false);
     let hov_sz = ctx.hover == Some(HitId::SliderZoom) || ctx.dragging_slider == Some(2);
-    draw_slider(g, pal, s, INNER_X, SLIDER_MID_Y, HALF_W, 16.0, (ctx.zoom_pct.clamp(85, 130) - 85) as f32, 45.0, hov_sz);
-    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: SLIDER_MID_Y - 2.0, w: HALF_W + 8.0, h: 20.0, id: HitId::SliderZoom });
+    draw_slider(g, pal, s, INNER_X, slider_mid_y, HALF_W, 16.0, (ctx.zoom_pct.clamp(85, 130) - 85) as f32, 45.0, hov_sz);
+    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: slider_mid_y - 2.0, w: HALF_W + 8.0, h: 20.0, id: HitId::SliderZoom });
 
-    draw_txt(g, family, "Cỡ số ngày lịch", RIGHT_COL_X * s, SLIDER_MID_LBL_Y * s, (HALF_W - 50.0) * s, 14.0 * s, 9.6 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
-    draw_txt(g, family, &format!("{} px", ctx.day_font_size), (RIGHT_COL_X + HALF_W - 50.0) * s, SLIDER_MID_LBL_Y * s, 50.0 * s, 14.0 * s, 10.0 * s, true, pal.accent, ALIGN_FAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Cỡ số ngày lịch", RIGHT_COL_X * s, slider_mid_lbl_y * s, (HALF_W - 50.0) * s, 14.0 * s, 9.6 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, &format!("{} px", ctx.day_font_size), (RIGHT_COL_X + HALF_W - 50.0) * s, slider_mid_lbl_y * s, 50.0 * s, 14.0 * s, 10.0 * s, true, pal.accent, ALIGN_FAR, ALIGN_CENTER, false);
     let hov_ds = ctx.hover == Some(HitId::SliderDaySize) || ctx.dragging_slider == Some(3);
-    draw_slider(g, pal, s, RIGHT_COL_X, SLIDER_MID_Y, HALF_W, 16.0, (ctx.day_font_size.clamp(10, 18) - 10) as f32, 8.0, hov_ds);
-    ctx.hits.push(HitRect { x: RIGHT_COL_X - 4.0, y: SLIDER_MID_Y - 2.0, w: HALF_W + 8.0, h: 20.0, id: HitId::SliderDaySize });
+    draw_slider(g, pal, s, RIGHT_COL_X, slider_mid_y, HALF_W, 16.0, (ctx.day_font_size.clamp(10, 18) - 10) as f32, 8.0, hov_ds);
+    ctx.hits.push(HitRect { x: RIGHT_COL_X - 4.0, y: slider_mid_y - 2.0, w: HALF_W + 8.0, h: 20.0, id: HitId::SliderDaySize });
 
     // Calendar day numeral font weight pills (Thin 300 .. Bold 700)
-    draw_txt(g, family, "Nét số ngày", INNER_X * s, ROW_WEIGHT_Y * s, lbl_w * s, 22.0 * s, 10.0 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Nét số ngày", INNER_X * s, row_weight_y * s, lbl_w * s, 22.0 * s, 10.0 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
     let w_idx: u8 = match ctx.day_font_weight {
         0..=349 => 0,
         350..=449 => 1,
@@ -1490,22 +1587,22 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     for (i, lbl) in ["Mảnh", "Thường", "Vừa", "Hơi đậm", "Đậm"].iter().enumerate() {
         let px = seg_x + i as f32 * (p5_w + w_gap);
         let id = HitId::DayWeight(i as u8);
-        draw_pill_choice(g, family, pal, s, px, ROW_WEIGHT_Y, p5_w, 22.0, lbl, w_idx == i as u8, ctx.hover.as_ref() == Some(&id));
-        ctx.hits.push(HitRect { x: px, y: ROW_WEIGHT_Y, w: p5_w, h: 22.0, id });
+        draw_pill_choice(g, family, pal, s, px, row_weight_y, p5_w, 22.0, lbl, w_idx == i as u8, ctx.hover.as_ref() == Some(&id));
+        ctx.hits.push(HitRect { x: px, y: row_weight_y, w: p5_w, h: 22.0, id });
     }
 
-    draw_toggle_row(g, family, pal, s, INNER_X, TOG_LUNAR_Y, INNER_W, 20.0, "Hiện Âm lịch, ngày lễ & cảnh báo hạn T7/CN", ctx.show_lunar, ctx.hover == Some(HitId::ToggleLunar));
-    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: TOG_LUNAR_Y, w: INNER_W + 8.0, h: 20.0, id: HitId::ToggleLunar });
+    draw_toggle_row(g, family, pal, s, INNER_X, tog_lunar_y, INNER_W, 20.0, "Hiện Âm lịch, ngày lễ & cảnh báo hạn T7/CN", ctx.show_lunar, ctx.hover == Some(HitId::ToggleLunar));
+    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: tog_lunar_y, w: INNER_W + 8.0, h: 20.0, id: HitId::ToggleLunar });
 
     // Preview box background (exact ClearType sample numerals painted right before BitBlt!)
-    fill_rr(g, INNER_X * s, PREVIEW_BOX_Y * s, INNER_W * s, PREVIEW_BOX_H * s, 7.0 * s, pal.input);
-    stroke_rr(g, INNER_X * s, PREVIEW_BOX_Y * s, INNER_W * s, PREVIEW_BOX_H * s, 7.0 * s, pal.border_subtle, 1.0);
+    fill_rr(g, INNER_X * s, preview_box_y * s, INNER_W * s, PREVIEW_BOX_H * s, 7.0 * s, pal.input);
+    stroke_rr(g, INNER_X * s, preview_box_y * s, INNER_W * s, PREVIEW_BOX_H * s, 7.0 * s, pal.border_subtle, 1.0);
     draw_txt(
         g,
         family,
         &format!("Xem trước số ngày ({} px · {}):", ctx.day_font_size, ctx.day_font_weight),
         (INNER_X + 10.0) * s,
-        PREVIEW_BOX_Y * s,
+        preview_box_y * s,
         210.0 * s,
         PREVIEW_BOX_H * s,
         9.4 * s,
@@ -1517,14 +1614,22 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     );
 
     // 4. CARD 3: Liên kết QLVB PRO & Hệ thống
-    fill_rr(g, CARD_X * s, C3_Y * s, CARD_W * s, C3_H * s, 10.0 * s, pal.card);
-    stroke_rr(g, CARD_X * s, C3_Y * s, CARD_W * s, C3_H * s, 10.0 * s, pal.border_subtle, 1.0);
-    draw_txt(g, family, "LIÊN KẾT QLVB PRO & HỆ THỐNG", INNER_X * s, 562.0 * s, INNER_W * s, 15.0 * s, 9.5 * s, true, pal.accent, ALIGN_NEAR, ALIGN_CENTER, false);
+    let c3_y = C3_Y + dy;
+    let main_app_y = MAIN_APP_Y + dy;
+    let row_int_y = ROW_INT_Y + dy;
+    let tog_notify_y = TOG_NOTIFY_Y + dy;
+    let tog_auto_y = TOG_AUTO_Y + dy;
+    let tog_lock_y = TOG_LOCK_Y + dy;
+    let footer_y = FOOTER_Y + dy;
+
+    fill_rr(g, CARD_X * s, c3_y * s, CARD_W * s, C3_H * s, 10.0 * s, pal.card);
+    stroke_rr(g, CARD_X * s, c3_y * s, CARD_W * s, C3_H * s, 10.0 * s, pal.border_subtle, 1.0);
+    draw_txt(g, family, "LIÊN KẾT QLVB PRO & HỆ THỐNG", INNER_X * s, (562.0 + dy) * s, INNER_W * s, 15.0 * s, 9.5 * s, true, pal.accent, ALIGN_NEAR, ALIGN_CENTER, false);
 
     let main_app_box_w = INNER_W - BTN_PICK_APP_W - BTN_TEST_APP_W - 10.0;
     let ma_bdr = if ctx.focused_edit == ID_MAIN_APP_EDIT { pal.accent } else { pal.border };
-    fill_rr(g, INNER_X * s, MAIN_APP_Y * s, main_app_box_w * s, MAIN_APP_H * s, 7.0 * s, pal.input);
-    stroke_rr(g, INNER_X * s, MAIN_APP_Y * s, main_app_box_w * s, MAIN_APP_H * s, 7.0 * s, ma_bdr, if ctx.focused_edit == ID_MAIN_APP_EDIT { 1.4 } else { 1.0 });
+    fill_rr(g, INNER_X * s, main_app_y * s, main_app_box_w * s, MAIN_APP_H * s, 7.0 * s, pal.input);
+    stroke_rr(g, INNER_X * s, main_app_y * s, main_app_box_w * s, MAIN_APP_H * s, 7.0 * s, ma_bdr, if ctx.focused_edit == ID_MAIN_APP_EDIT { 1.4 } else { 1.0 });
 
     let pick_x = INNER_X + main_app_box_w + 5.0;
     draw_button(
@@ -1533,7 +1638,7 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         pal,
         s,
         pick_x,
-        MAIN_APP_Y,
+        main_app_y,
         BTN_PICK_APP_W,
         MAIN_APP_H,
         "Chọn file",
@@ -1541,7 +1646,7 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         ctx.hover == Some(HitId::BrowseMainApp),
         9.8,
     );
-    ctx.hits.push(HitRect { x: pick_x, y: MAIN_APP_Y, w: BTN_PICK_APP_W, h: MAIN_APP_H, id: HitId::BrowseMainApp });
+    ctx.hits.push(HitRect { x: pick_x, y: main_app_y, w: BTN_PICK_APP_W, h: MAIN_APP_H, id: HitId::BrowseMainApp });
 
     let test_x = pick_x + BTN_PICK_APP_W + 5.0;
     draw_button(
@@ -1550,7 +1655,7 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         pal,
         s,
         test_x,
-        MAIN_APP_Y,
+        main_app_y,
         BTN_TEST_APP_W,
         MAIN_APP_H,
         "Mở thử",
@@ -1558,9 +1663,9 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         ctx.hover == Some(HitId::TestMainApp),
         9.8,
     );
-    ctx.hits.push(HitRect { x: test_x, y: MAIN_APP_Y, w: BTN_TEST_APP_W, h: MAIN_APP_H, id: HitId::TestMainApp });
+    ctx.hits.push(HitRect { x: test_x, y: main_app_y, w: BTN_TEST_APP_W, h: MAIN_APP_H, id: HitId::TestMainApp });
 
-    draw_txt(g, family, "Tự đồng bộ", INNER_X * s, ROW_INT_Y * s, lbl_w * s, 22.0 * s, 10.0 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Tự đồng bộ", INNER_X * s, row_int_y * s, lbl_w * s, 22.0 * s, 10.0 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
     let i_idx: u8 = match ctx.sync_interval_min {
         5 => 0,
         15 => 2,
@@ -1574,18 +1679,18 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     for (i, lbl) in ["5p", "10p", "15p", "30p", "1 giờ", "1 ngày"].iter().enumerate() {
         let px = seg_x + i as f32 * (p6_w + int_gap);
         let id = HitId::Interval(i as u8);
-        draw_pill_choice(g, family, pal, s, px, ROW_INT_Y, p6_w, 22.0, lbl, i_idx == i as u8, ctx.hover.as_ref() == Some(&id));
-        ctx.hits.push(HitRect { x: px, y: ROW_INT_Y, w: p6_w, h: 22.0, id });
+        draw_pill_choice(g, family, pal, s, px, row_int_y, p6_w, 22.0, lbl, i_idx == i as u8, ctx.hover.as_ref() == Some(&id));
+        ctx.hits.push(HitRect { x: px, y: row_int_y, w: p6_w, h: 22.0, id });
     }
 
-    draw_toggle_row(g, family, pal, s, INNER_X, TOG_NOTIFY_Y, INNER_W, 18.0, "Thông báo cảnh báo Windows (khay hệ thống)", ctx.notify_enabled, ctx.hover == Some(HitId::ToggleNotify));
-    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: TOG_NOTIFY_Y, w: INNER_W + 8.0, h: 18.0, id: HitId::ToggleNotify });
+    draw_toggle_row(g, family, pal, s, INNER_X, tog_notify_y, INNER_W, 18.0, "Thông báo cảnh báo Windows (khay hệ thống)", ctx.notify_enabled, ctx.hover == Some(HitId::ToggleNotify));
+    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: tog_notify_y, w: INNER_W + 8.0, h: 18.0, id: HitId::ToggleNotify });
 
-    draw_toggle_row(g, family, pal, s, INNER_X, TOG_AUTO_Y, INNER_W, 18.0, "Khởi động cùng Windows", ctx.autostart_enabled, ctx.hover == Some(HitId::ToggleAutostart));
-    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: TOG_AUTO_Y, w: INNER_W + 8.0, h: 18.0, id: HitId::ToggleAutostart });
+    draw_toggle_row(g, family, pal, s, INNER_X, tog_auto_y, INNER_W, 18.0, "Khởi động cùng Windows", ctx.autostart_enabled, ctx.hover == Some(HitId::ToggleAutostart));
+    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: tog_auto_y, w: INNER_W + 8.0, h: 18.0, id: HitId::ToggleAutostart });
 
-    draw_toggle_row(g, family, pal, s, INNER_X, TOG_LOCK_Y, INNER_W, 18.0, "Khóa vị trí kéo thả trên Desktop", ctx.locked, ctx.hover == Some(HitId::ToggleLocked));
-    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: TOG_LOCK_Y, w: INNER_W + 8.0, h: 18.0, id: HitId::ToggleLocked });
+    draw_toggle_row(g, family, pal, s, INNER_X, tog_lock_y, INNER_W, 18.0, "Khóa vị trí kéo thả trên Desktop", ctx.locked, ctx.hover == Some(HitId::ToggleLocked));
+    ctx.hits.push(HitRect { x: INNER_X - 4.0, y: tog_lock_y, w: INNER_W + 8.0, h: 18.0, id: HitId::ToggleLocked });
 
     // 5. Footer
     let close_btn_w = 68.0;
@@ -1598,7 +1703,7 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         family,
         &meta,
         16.0 * s,
-        FOOTER_Y * s,
+        footer_y * s,
         (reset_btn_x - 24.0) * s,
         FOOTER_BTN_H * s,
         9.4 * s,
@@ -1609,11 +1714,11 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         false,
     );
 
-    draw_button(g, family, pal, s, reset_btn_x, FOOTER_Y, reset_btn_w, FOOTER_BTN_H, "Về góc phải", false, ctx.hover == Some(HitId::ResetPos), 10.0);
-    ctx.hits.push(HitRect { x: reset_btn_x, y: FOOTER_Y, w: reset_btn_w, h: FOOTER_BTN_H, id: HitId::ResetPos });
+    draw_button(g, family, pal, s, reset_btn_x, footer_y, reset_btn_w, FOOTER_BTN_H, "Về góc phải", false, ctx.hover == Some(HitId::ResetPos), 10.0);
+    ctx.hits.push(HitRect { x: reset_btn_x, y: footer_y, w: reset_btn_w, h: FOOTER_BTN_H, id: HitId::ResetPos });
 
-    draw_button(g, family, pal, s, close_btn_x, FOOTER_Y, close_btn_w, FOOTER_BTN_H, "Đóng", true, ctx.hover == Some(HitId::CloseFooter), 10.2);
-    ctx.hits.push(HitRect { x: close_btn_x, y: FOOTER_Y, w: close_btn_w, h: FOOTER_BTN_H, id: HitId::CloseFooter });
+    draw_button(g, family, pal, s, close_btn_x, footer_y, close_btn_w, FOOTER_BTN_H, "Đóng", true, ctx.hover == Some(HitId::CloseFooter), 10.2);
+    ctx.hits.push(HitRect { x: close_btn_x, y: footer_y, w: close_btn_w, h: FOOTER_BTN_H, id: HitId::CloseFooter });
 
     stroke_rr(g, 0.5, 0.5, w as f32 - 1.0, h as f32 - 1.0, 0.0, pal.border_subtle, 1.0);
 
@@ -1654,7 +1759,7 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         let old_f = SelectObject(mem_dc, p_font as _);
         SetBkMode(mem_dc, 1); // TRANSPARENT
         let base_x = ((INNER_X + 230.0) * s).round() as i32;
-        let box_top = (PREVIEW_BOX_Y * s).round() as i32;
+        let box_top = (preview_box_y * s).round() as i32;
         let box_h = (PREVIEW_BOX_H * s).round() as i32;
         let samples: [(&str, COLORREF); 4] = [
             ("1", pal.input_text_gdi),
@@ -2026,6 +2131,69 @@ unsafe extern "system" fn settings_wndproc(
                 HitId::CloseHeader | HitId::CloseFooter => {
                     sync_main_app_from_edit(true);
                     DestroyWindow(hwnd);
+                }
+                HitId::ToggleSyncSection => {
+                    let next_layout = SETTINGS_CTX.with(|cell| {
+                        let Ok(mut guard) = cell.try_borrow_mut() else {
+                            return None;
+                        };
+                        let c = guard.as_mut()?;
+                        c.sync_expanded = !c.sync_expanded;
+                        if !c.sync_expanded
+                            && matches!(
+                                c.focused_edit,
+                                ID_BUNDLE_EDIT | ID_URL_EDIT | ID_SECRET_EDIT
+                            )
+                        {
+                            c.focused_edit = 0;
+                        }
+                        let dy = if c.sync_expanded { 0.0 } else { -C1_COLLAPSE_DELTA };
+                        let new_h = ((WIN_H + dy) * c.scale).round() as u32;
+                        c.height = new_h;
+                        c.canvas_bgra.resize((c.width * new_h * 4) as usize, 0);
+                        Some((
+                            c.sync_expanded,
+                            c.scale,
+                            c.width,
+                            new_h,
+                            dy,
+                            c.ctrl_bundle,
+                            c.ctrl_url,
+                            c.ctrl_secret,
+                            c.ctrl_main_app,
+                        ))
+                    });
+                    if let Some((expanded, scale, w, h, dy, cb, cu, cs, cm)) = next_layout {
+                        let sw = if expanded { SW_SHOW } else { SW_HIDE };
+                        ShowWindow(cb, sw);
+                        ShowWindow(cu, sw);
+                        ShowWindow(cs, sw);
+                        let pad_in = 8.0;
+                        SetWindowPos(
+                            cm,
+                            null_mut(),
+                            sp(INNER_X + pad_in, scale),
+                            sp(MAIN_APP_Y + dy + 4.0, scale),
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOZORDER,
+                        );
+                        SetWindowPos(
+                            hwnd,
+                            null_mut(),
+                            0,
+                            0,
+                            w as i32,
+                            h as i32,
+                            SWP_NOMOVE | SWP_NOZORDER,
+                        );
+                        InvalidateRect(hwnd, null(), 0);
+                        if expanded {
+                            refresh_edit_controls(hwnd, cb, cu, cs, cm);
+                        } else {
+                            InvalidateRect(cm, null(), 1);
+                        }
+                    }
                 }
                 HitId::ApplyBundle => {
                     let ctrl_bundle = SETTINGS_CTX.with(|cell| {

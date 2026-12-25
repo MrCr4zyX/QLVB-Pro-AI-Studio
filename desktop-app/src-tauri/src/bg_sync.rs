@@ -484,13 +484,18 @@ pub mod win_sys_util {
         CreateEventW, CreateMutexW, OpenEventW, SetEvent, WaitForSingleObject,
     };
     use windows_sys::Win32::UI::Shell::{
-        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
-        NOTIFYICONDATAW,
+        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_INFO, NIIF_LARGE_ICON, NIIF_USER,
+        NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, DispatchMessageW, LoadIconW, PeekMessageW,
-        TranslateMessage, IDI_APPLICATION, MSG, PM_REMOVE, WS_POPUP,
+        CreateWindowExW, DestroyIcon, DestroyWindow, DispatchMessageW, GetSystemMetrics, LoadIconW,
+        LoadImageW, PeekMessageW, TranslateMessage, HICON, IDI_APPLICATION, IMAGE_ICON,
+        LR_DEFAULTCOLOR, LR_LOADFROMFILE, MSG, PM_REMOVE, SM_CXICON, SM_CXSMICON, SM_CYICON,
+        SM_CYSMICON, WS_POPUP,
     };
+
+    const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
+    const APP_ICON_ICO: &[u8] = include_bytes!("../icons/icon.ico");
 
     const INSTANCE_MUTEX_NAME: &str = "Local\\QLVB_PRO_Desktop_App_SingleInstance";
     const WAKE_EVENT_NAME: &str = "Local\\QLVB_PRO_Desktop_App_WakeEvent";
@@ -658,9 +663,70 @@ pub mod win_sys_util {
         }
     }
 
+    fn ensure_app_icon_files() -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
+        let dir = super::resolve_data_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let png_path = dir.join("app-icon.png");
+        let ico_path = dir.join("app-icon.ico");
+        let write_if_changed = |path: &std::path::Path, bytes: &[u8]| -> Option<std::path::PathBuf> {
+            let needs_write = match std::fs::read(path) {
+                Ok(existing) => existing != bytes,
+                Err(_) => true,
+            };
+            if needs_write {
+                if std::fs::write(path, bytes).is_err() {
+                    return None;
+                }
+            }
+            Some(path.to_path_buf())
+        };
+        (
+            write_if_changed(&png_path, APP_ICON_PNG),
+            write_if_changed(&ico_path, APP_ICON_ICO),
+        )
+    }
+
+    unsafe fn load_app_icon(
+        hinst: windows_sys::Win32::Foundation::HMODULE,
+        ico_path: Option<&std::path::Path>,
+        cx: i32,
+        cy: i32,
+    ) -> Option<HICON> {
+        for res_id in [1usize, 32512usize] {
+            let h = LoadImageW(
+                hinst,
+                res_id as *const u16,
+                IMAGE_ICON,
+                cx,
+                cy,
+                LR_DEFAULTCOLOR,
+            );
+            if !h.is_null() {
+                return Some(h as HICON);
+            }
+        }
+        if let Some(p) = ico_path {
+            let wide = to_wide(&p.to_string_lossy());
+            let h = LoadImageW(
+                null_mut(),
+                wide.as_ptr(),
+                IMAGE_ICON,
+                cx,
+                cy,
+                LR_LOADFROMFILE | LR_DEFAULTCOLOR,
+            );
+            if !h.is_null() {
+                return Some(h as HICON);
+            }
+        }
+        None
+    }
+
     /// Register HKCU AppUserModelId so portable Windows 10/11 EXEs show up cleanly
-    /// in System Notification settings without requiring an installer or admin privileges.
+    /// with their full-color icon in System Notification settings & toast banners
+    /// without requiring an installer or admin privileges.
     pub fn ensure_windows_aumid(app_id: &str, display_name: &str) {
+        let (png_path, _ico_path) = ensure_app_icon_files();
         let subkey_str = format!("Software\\Classes\\AppUserModelId\\{}", app_id);
         unsafe {
             let subkey = to_wide(&subkey_str);
@@ -700,7 +766,7 @@ pub mod win_sys_util {
                 std::mem::size_of::<u32>() as u32,
             );
             let bg_k = to_wide("IconBackgroundColor");
-            let bg_v = to_wide("FF0F172A");
+            let bg_v = to_wide("FF0B4CC4");
             let _ = RegSetValueExW(
                 hkey,
                 bg_k.as_ptr(),
@@ -709,6 +775,18 @@ pub mod win_sys_util {
                 bg_v.as_ptr() as *const u8,
                 (bg_v.len() * std::mem::size_of::<u16>()) as u32,
             );
+            if let Some(p) = png_path {
+                let icon_k = to_wide("IconUri");
+                let icon_v = to_wide(&p.to_string_lossy());
+                let _ = RegSetValueExW(
+                    hkey,
+                    icon_k.as_ptr(),
+                    0,
+                    REG_SZ,
+                    icon_v.as_ptr() as *const u8,
+                    (icon_v.len() * std::mem::size_of::<u16>()) as u32,
+                );
+            }
             RegCloseKey(hkey);
         }
     }
@@ -744,25 +822,42 @@ pub mod win_sys_util {
                 return;
             }
 
+            let (_png_path, ico_path) = ensure_app_icon_files();
+            let sm_cx = GetSystemMetrics(SM_CXSMICON).max(16);
+            let sm_cy = GetSystemMetrics(SM_CYSMICON).max(16);
+            let lg_cx = GetSystemMetrics(SM_CXICON).max(32);
+            let lg_cy = GetSystemMetrics(SM_CYICON).max(32);
+
+            let owned_small = load_app_icon(hinst, ico_path.as_deref(), sm_cx, sm_cy);
+            let owned_large = load_app_icon(hinst, ico_path.as_deref(), 256, 256)
+                .or_else(|| load_app_icon(hinst, ico_path.as_deref(), lg_cx, lg_cy));
+            let fallback_icon = LoadIconW(null_mut(), IDI_APPLICATION);
+
             let uid = NOTIFY_UID_SEQ.fetch_add(1, Ordering::Relaxed);
             let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
             nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
             nid.hWnd = hwnd;
             nid.uID = uid;
             nid.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
-            nid.dwInfoFlags = NIIF_INFO;
-            let app_icon = LoadIconW(hinst, 1 as *const u16);
-            nid.hIcon = if app_icon.is_null() {
-                LoadIconW(null_mut(), IDI_APPLICATION)
+            nid.hIcon = owned_small.or(owned_large).unwrap_or(fallback_icon);
+            if let Some(balloon_icon) = owned_large {
+                nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+                nid.hBalloonIcon = balloon_icon;
             } else {
-                app_icon
-            };
+                nid.dwInfoFlags = NIIF_INFO;
+            }
             copy_wide_fixed(&mut nid.szTip, "QLVB PRO Desktop");
             copy_wide_fixed(&mut nid.szInfoTitle, &title_owned);
             copy_wide_fixed(&mut nid.szInfo, &body_owned);
 
             let ok = Shell_NotifyIconW(NIM_ADD, &nid) != 0;
             if !ok {
+                if let Some(h) = owned_small {
+                    DestroyIcon(h);
+                }
+                if let Some(h) = owned_large {
+                    DestroyIcon(h);
+                }
                 DestroyWindow(hwnd);
                 let _ = tx.send(Err(
                     "Windows từ chối Shell_NotifyIconW (kiểm tra khay hệ thống / quyền thông báo)."
@@ -789,6 +884,12 @@ pub mod win_sys_util {
             del.hWnd = hwnd;
             del.uID = uid;
             let _ = Shell_NotifyIconW(NIM_DELETE, &del);
+            if let Some(h) = owned_small {
+                DestroyIcon(h);
+            }
+            if let Some(h) = owned_large {
+                DestroyIcon(h);
+            }
             DestroyWindow(hwnd);
         });
 
