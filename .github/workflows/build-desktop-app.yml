@@ -24,17 +24,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Install NPM Dependencies
         shell: pwsh
-        run: npm ci
+        run: npm install
 
       - name: TypeScript & Web Build (Tauri Mode -> dist-tauri)
         shell: pwsh
         env:
           TAURI_BUILD: 'true'
           NODE_ENV: 'production'
+          VITE_SCAN_API_URL: ${{ secrets.VITE_SCAN_API_URL }}
         run: |
           npm run lint
           npx vite build
