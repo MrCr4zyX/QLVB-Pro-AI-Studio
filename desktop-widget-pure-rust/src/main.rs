@@ -75,6 +75,8 @@ const WM_APP_SYNC_DONE: u32 = WM_APP + 2;
 const TIMER_WATCHDOG: usize = 1;
 const TIMER_AUTO_SYNC: usize = 2;
 const TIMER_STARTUP_NOTIFY: usize = 3;
+const TIMER_AUTO_COLLAPSE: usize = 4;
+const PANEL_AUTO_COLLAPSE_MS: u32 = 45_000;
 
 const TRAY_CMD_SHOW: usize = 1001;
 const TRAY_CMD_SYNC: usize = 1002;
@@ -696,6 +698,33 @@ impl WidgetApp {
         }
     }
 
+    fn reset_auto_collapse_timer(&self) {
+        if self.bottom_panel != BottomPanel::Closed {
+            unsafe {
+                SetTimer(self.hwnd, TIMER_AUTO_COLLAPSE, PANEL_AUTO_COLLAPSE_MS, None);
+            }
+        }
+    }
+
+    fn stop_auto_collapse_timer(&self) {
+        unsafe {
+            KillTimer(self.hwnd, TIMER_AUTO_COLLAPSE);
+        }
+    }
+
+    fn collapse_bottom_panel(&mut self) {
+        if self.bottom_panel == BottomPanel::Closed {
+            return;
+        }
+        self.stop_auto_collapse_timer();
+        self.bottom_panel = BottomPanel::Closed;
+        self.scroll_y = 0.0;
+        self.summary_scroll_y = 0.0;
+        self.hover_summary = false;
+        self.sync_window_height();
+        self.request_redraw();
+    }
+
     fn handle_click_action(&mut self, action: HitAction) -> Option<WidgetConfig> {
         match action {
             HitAction::Sync => {
@@ -718,6 +747,7 @@ impl WidgetApp {
                 self.rebuild_list_indices();
                 self.bottom_panel = BottomPanel::List;
                 self.sync_window_height();
+                self.reset_auto_collapse_timer();
                 self.request_redraw();
             }
             HitAction::FilterUrgent => {
@@ -726,6 +756,7 @@ impl WidgetApp {
                 self.rebuild_list_indices();
                 self.bottom_panel = BottomPanel::List;
                 self.sync_window_height();
+                self.reset_auto_collapse_timer();
                 self.request_redraw();
             }
             HitAction::FilterMonth => {
@@ -734,6 +765,7 @@ impl WidgetApp {
                 self.rebuild_list_indices();
                 self.bottom_panel = BottomPanel::List;
                 self.sync_window_height();
+                self.reset_auto_collapse_timer();
                 self.request_redraw();
             }
             HitAction::PrevMonth => {
@@ -746,6 +778,7 @@ impl WidgetApp {
                 if self.bottom_panel == BottomPanel::List && self.list_mode == ListMode::Month {
                     self.rebuild_list_indices();
                 }
+                self.reset_auto_collapse_timer();
                 self.request_redraw();
             }
             HitAction::NextMonth => {
@@ -758,6 +791,7 @@ impl WidgetApp {
                 if self.bottom_panel == BottomPanel::List && self.list_mode == ListMode::Month {
                     self.rebuild_list_indices();
                 }
+                self.reset_auto_collapse_timer();
                 self.request_redraw();
             }
             HitAction::Today => {
@@ -769,6 +803,7 @@ impl WidgetApp {
                     self.scroll_y = 0.0;
                     self.rebuild_list_indices();
                 }
+                self.reset_auto_collapse_timer();
                 self.request_redraw();
             }
             HitAction::SelectDay(iso) => {
@@ -785,15 +820,11 @@ impl WidgetApp {
                 self.rebuild_list_indices();
                 self.bottom_panel = BottomPanel::List;
                 self.sync_window_height();
+                self.reset_auto_collapse_timer();
                 self.request_redraw();
             }
             HitAction::ClosePanel => {
-                self.bottom_panel = BottomPanel::Closed;
-                self.scroll_y = 0.0;
-                self.summary_scroll_y = 0.0;
-                self.hover_summary = false;
-                self.sync_window_height();
-                self.request_redraw();
+                self.collapse_bottom_panel();
             }
             HitAction::BackToList => {
                 self.bottom_panel = BottomPanel::List;
@@ -801,6 +832,7 @@ impl WidgetApp {
                 self.summary_scroll_y = 0.0;
                 self.hover_summary = false;
                 self.sync_window_height();
+                self.reset_auto_collapse_timer();
                 self.request_redraw();
             }
             HitAction::OpenMainApp => {
@@ -824,6 +856,7 @@ impl WidgetApp {
                 self.hover_summary = false;
                 self.bottom_panel = BottomPanel::Detail;
                 self.sync_window_height();
+                self.reset_auto_collapse_timer();
                 self.request_redraw();
             }
             HitAction::DragHeader => {}
@@ -983,6 +1016,9 @@ unsafe extern "system" fn main_wndproc(
                                 let fy = my as f32;
                                 fx >= sx && fx <= sx + sw && fy >= sy && fy <= sy + sh
                             });
+                        if app.bottom_panel != BottomPanel::Closed {
+                            app.reset_auto_collapse_timer();
+                        }
                         if next_hover != app.hover_action || next_hover_sum != app.hover_summary {
                             app.hover_action = next_hover;
                             app.hover_summary = next_hover_sum;
@@ -1085,6 +1121,9 @@ unsafe extern "system" fn main_wndproc(
             APP.with(|cell| {
                 if let Ok(mut guard) = cell.try_borrow_mut() {
                     if let Some(ref mut app) = *guard {
+                        if app.bottom_panel != BottomPanel::Closed {
+                            app.reset_auto_collapse_timer();
+                        }
                         if app.bottom_panel == BottomPanel::Detail && app.summary_max_scroll > 0.0 {
                             let over_summary = app.summary_rect.map_or(false, |(rx, ry, rw, rh)| {
                                 lx >= rx && lx <= rx + rw && ly >= ry && ly <= ry + rh
@@ -1121,15 +1160,11 @@ unsafe extern "system" fn main_wndproc(
                                     app.summary_scroll_y = 0.0;
                                     app.hover_summary = false;
                                     app.sync_window_height();
+                                    app.reset_auto_collapse_timer();
                                     app.request_redraw();
                                 }
                                 BottomPanel::List => {
-                                    app.bottom_panel = BottomPanel::Closed;
-                                    app.scroll_y = 0.0;
-                                    app.summary_scroll_y = 0.0;
-                                    app.hover_summary = false;
-                                    app.sync_window_height();
-                                    app.request_redraw();
+                                    app.collapse_bottom_panel();
                                 }
                                 BottomPanel::Closed => {}
                             }
@@ -1440,6 +1475,15 @@ unsafe extern "system" fn main_wndproc(
                                 app.add_tray_icon();
                             }
                             app.send_startup_reminder();
+                        }
+                    }
+                });
+            } else if wparam == TIMER_AUTO_COLLAPSE {
+                KillTimer(hwnd, TIMER_AUTO_COLLAPSE);
+                APP.with(|cell| {
+                    if let Ok(mut guard) = cell.try_borrow_mut() {
+                        if let Some(ref mut app) = *guard {
+                            app.collapse_bottom_panel();
                         }
                     }
                 });
