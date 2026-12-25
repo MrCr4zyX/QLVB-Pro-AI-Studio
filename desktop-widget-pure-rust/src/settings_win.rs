@@ -649,7 +649,9 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
         let scr_w = GetSystemMetrics(SM_CXSCREEN);
         let scr_h = GetSystemMetrics(SM_CYSCREEN);
         let x = ((scr_w - w as i32) / 2).max(16);
-        let y = ((scr_h - h as i32) / 2).max(16);
+        let top_margin = (28.0 * scale).round() as i32;
+        let max_y = (scr_h - h as i32 - 16).max(12);
+        let y = top_margin.min(max_y);
 
         let title = to_wide_z("Cài đặt QLVB Calendar");
         // Create initially hidden (no WS_VISIBLE) so SETTINGS_CTX is ready before first paint
