@@ -1,3 +1,4 @@
+use crate::lunar::{format_lunar_short, holiday_name, is_weekend_or_holiday, solar_to_lunar};
 use chrono::{DateTime, Datelike, Local, NaiveDate};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -50,6 +51,10 @@ pub struct CalendarCell {
     pub day_num: u32,
     pub is_current_month: bool,
     pub is_today: bool,
+    pub lunar_label: String,
+    pub is_lunar_special: bool, // mùng 1 or ngày rằm (15)
+    pub is_rest_day: bool,      // Saturday, Sunday, or VN public holiday
+    pub is_holiday: bool,
     pub status: Option<ReportTag>,
     pub report_count: usize,
 }
@@ -626,11 +631,25 @@ pub fn build_month_cells(
                     None
                 };
             }
+            let (lunar_label, is_lunar_special, is_rest_day, is_holiday) =
+                if let Some(d) = parse_iso_date(&iso) {
+                    let lun = solar_to_lunar(d.year(), d.month(), d.day());
+                    let special = lun.day == 1 || lun.day == 15;
+                    let hol = holiday_name(d.year(), d.month(), d.day(), lun).is_some();
+                    let rest = is_weekend_or_holiday(d.year(), d.month(), d.day(), lun);
+                    (format_lunar_short(lun), special, rest, hol)
+                } else {
+                    (String::new(), false, false, false)
+                };
             CalendarCell {
                 is_today: iso == today_str,
                 date_iso: iso,
                 day_num,
                 is_current_month,
+                lunar_label,
+                is_lunar_special,
+                is_rest_day,
+                is_holiday,
                 status,
                 report_count,
             }

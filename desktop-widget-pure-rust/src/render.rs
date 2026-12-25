@@ -63,6 +63,7 @@ pub enum HitAction {
     SelectDay(String),
     ClosePanel,
     BackToList,
+    OpenMainApp,
     SelectReport(usize),
 }
 
@@ -1495,11 +1496,26 @@ unsafe fn render_calendar_section(
         let is_selected = cell.date_iso == input.selected_date_iso && input.list_mode == ListMode::Day;
         let is_hov = hover == Some(&act);
 
+        let is_sunday = c == 6;
         if is_selected {
             fill_round_rect(g, cx, cy, cw_cell, ch_cell, 5.0 * s, pal.accent_soft);
             stroke_round_rect(g, cx, cy, cw_cell, ch_cell, 5.0 * s, pal.accent, 1.1);
         } else if is_hov {
             fill_round_rect(g, cx, cy, cw_cell, ch_cell, 5.0 * s, pal.card_hover);
+        } else if cell.is_holiday && cell.is_current_month {
+            let hol_bg = if input.config.theme == "light" {
+                argb(28, 220, 38, 38)
+            } else {
+                argb(38, 239, 68, 68)
+            };
+            fill_round_rect(g, cx, cy, cw_cell, ch_cell, 5.0 * s, hol_bg);
+        } else if cell.is_rest_day && cell.is_current_month && input.config.show_lunar {
+            let wk_bg = if input.config.theme == "light" {
+                argb(12, 15, 23, 42)
+            } else {
+                argb(14, 255, 255, 255)
+            };
+            fill_round_rect(g, cx, cy, cw_cell, ch_cell, 5.0 * s, wk_bg);
         }
         if cell.is_today && !is_selected {
             stroke_round_rect(g, cx, cy, cw_cell, ch_cell, 5.0 * s, pal.accent_border, 1.0);
@@ -1509,32 +1525,90 @@ unsafe fn render_calendar_section(
             pal.accent
         } else if !cell.is_current_month {
             pal.text_dim
+        } else if cell.is_holiday || (is_sunday && input.config.show_lunar) {
+            pal.overdue
         } else {
             pal.text_primary
         };
+        let cfg_weight = input.config.day_font_weight.clamp(300, 700) as i32;
         let num_weight = if cell.is_current_month || cell.is_today {
-            FW_BOLD
+            cfg_weight
         } else {
-            FW_SEMIBOLD
+            cfg_weight.min(500)
         };
+        let num_size = input.config.day_font_size.clamp(10, 18) as f32 * s;
+        let has_bar = cell.status.is_some();
 
-        let num_h = (ch_cell * 0.68).max(14.0 * s);
-        push_text(
-            text_cmds,
-            &cell.day_num.to_string(),
-            cx,
-            cy + 0.5 * s,
-            cw_cell,
-            num_h,
-            13.0 * s,
-            num_weight,
-            num_col,
-            pal.text_shadow,
-            ALIGN_CENTER,
-            ALIGN_CENTER,
-            false,
-            None,
-        );
+        if input.config.show_lunar {
+            let reserve_bottom = if has_bar { 5.2 * s } else { 1.5 * s };
+            let usable_h = (ch_cell - reserve_bottom).max(18.0 * s);
+            let lunar_h = 9.2 * s;
+            let num_h = (usable_h - lunar_h + 1.5 * s).max(12.0 * s);
+            push_text(
+                text_cmds,
+                &cell.day_num.to_string(),
+                cx,
+                cy + 0.5 * s,
+                cw_cell,
+                num_h,
+                num_size,
+                num_weight,
+                num_col,
+                pal.text_shadow,
+                ALIGN_CENTER,
+                ALIGN_CENTER,
+                false,
+                None,
+            );
+            let lunar_col = if !cell.is_current_month {
+                pal.text_dim
+            } else if cell.is_holiday || cell.lunar_label.starts_with("1/") {
+                pal.overdue
+            } else if cell.is_lunar_special {
+                pal.urgent
+            } else {
+                pal.text_muted
+            };
+            let lunar_weight = if cell.is_lunar_special && cell.is_current_month {
+                FW_SEMIBOLD
+            } else {
+                FW_REGULAR
+            };
+            push_text(
+                text_cmds,
+                &cell.lunar_label,
+                cx,
+                cy + num_h - 1.5 * s,
+                cw_cell,
+                lunar_h,
+                8.2 * s,
+                lunar_weight,
+                lunar_col,
+                pal.text_shadow,
+                ALIGN_CENTER,
+                ALIGN_CENTER,
+                false,
+                None,
+            );
+        } else {
+            let num_h = (ch_cell * 0.72).max(14.0 * s);
+            push_text(
+                text_cmds,
+                &cell.day_num.to_string(),
+                cx,
+                cy + 0.5 * s,
+                cw_cell,
+                num_h,
+                num_size,
+                num_weight,
+                num_col,
+                pal.text_shadow,
+                ALIGN_CENTER,
+                ALIGN_CENTER,
+                false,
+                None,
+            );
+        }
 
         if let Some(st) = cell.status {
             let bar_col = tag_color(pal, st);
@@ -1545,7 +1619,7 @@ unsafe fn render_calendar_section(
             } else {
                 cx + (cw_cell - bar_w) * 0.5
             };
-            let bar_y = cy + ch_cell - bar_h - 2.6 * s;
+            let bar_y = cy + ch_cell - bar_h - 2.2 * s;
             fill_round_rect(g, bar_x, bar_y, bar_w, bar_h, 1.5 * s, bar_col);
             if cell.report_count > 1 {
                 push_text(
@@ -1786,13 +1860,22 @@ unsafe fn render_bottom_list(
         push_text(text_cmds, summary, x + pad + 7.0 * s, cy + 19.5 * s, card_w - 14.0 * s, 15.0 * s, 10.2 * s, FW_REGULAR, pal.text_secondary, None, ALIGN_NEAR, ALIGN_CENTER, false, body_clip);
 
         let agency = if rep.doc.agency.is_empty() { "Chưa rõ cơ quan" } else { &rep.doc.agency };
-        let right_meta = if input.list_mode == ListMode::Day {
+        let rest_tag = if rep.completed_date.is_none() {
+            crate::lunar::rest_day_short_tag(&rep.due_date)
+        } else {
+            None
+        };
+        let mut right_meta = if input.list_mode == ListMode::Day {
             rep.kind.clone()
         } else {
             format!("{} · {}", display_date(&rep.due_date), rep.kind)
         };
-        push_text(text_cmds, agency, x + pad + 7.0 * s, cy + 35.0 * s, card_w * 0.52, 13.0 * s, 9.4 * s, FW_REGULAR, pal.text_muted, None, ALIGN_NEAR, ALIGN_CENTER, false, body_clip);
-        push_text(text_cmds, &right_meta, x + pad + card_w * 0.48, cy + 35.0 * s, card_w * 0.52 - 7.0 * s, 13.0 * s, 9.4 * s, FW_REGULAR, pal.text_muted, None, ALIGN_FAR, ALIGN_CENTER, false, body_clip);
+        if let Some(tag) = rest_tag {
+            right_meta.push_str(&format!(" · {}", tag));
+        }
+        let meta_col = if rest_tag.is_some() { pal.urgent } else { pal.text_muted };
+        push_text(text_cmds, agency, x + pad + 7.0 * s, cy + 35.0 * s, card_w * 0.48, 13.0 * s, 9.4 * s, FW_REGULAR, pal.text_muted, None, ALIGN_NEAR, ALIGN_CENTER, false, body_clip);
+        push_text(text_cmds, &right_meta, x + pad + card_w * 0.44, cy + 35.0 * s, card_w * 0.56 - 7.0 * s, 13.0 * s, 9.4 * s, if rest_tag.is_some() { FW_SEMIBOLD } else { FW_REGULAR }, meta_col, None, ALIGN_FAR, ALIGN_CENTER, false, body_clip);
 
         let hit_top = cy.max(body_y);
         let hit_bot = (cy + card_h).min(body_y + body_h);
@@ -1848,14 +1931,14 @@ unsafe fn render_full_detail_overlay(
     let s = input.scale;
     let is_light = input.config.theme == "light";
     let overlay_bg = if is_light {
-        argb(242, 244, 248, 255)
+        argb(248, 244, 248, 255)
     } else {
-        argb(236, 10, 16, 28)
+        argb(246, 10, 16, 28)
     };
     let card_bg = if is_light {
-        argb(235, 255, 255, 255)
+        argb(242, 255, 255, 255)
     } else {
-        argb(220, 16, 24, 40)
+        argb(232, 16, 24, 40)
     };
     let card_border = if is_light {
         argb(58, 15, 23, 42)
@@ -1919,12 +2002,61 @@ unsafe fn render_full_detail_overlay(
         action: back_act,
     });
 
+    // Quick-launch main QLVB PRO app button next to `×`
+    let open_w = 70.0 * s;
+    let open_x = close_x - 6.0 * s - open_w;
+    let open_y = close_y;
+    let open_act = HitAction::OpenMainApp;
+    let hov_open = input.hover_action == Some(&open_act);
+    fill_round_rect(
+        g,
+        open_x,
+        open_y,
+        open_w,
+        close_sz,
+        7.0 * s,
+        if hov_open { pal.card_hover } else { pal.accent_soft },
+    );
+    stroke_round_rect(
+        g,
+        open_x,
+        open_y,
+        open_w,
+        close_sz,
+        7.0 * s,
+        if hov_open { pal.accent } else { pal.accent_border },
+        1.0,
+    );
+    push_text(
+        text_cmds,
+        "Mở app ↗",
+        open_x,
+        open_y,
+        open_w,
+        close_sz,
+        10.2 * s,
+        FW_BOLD,
+        if hov_open { pal.text_primary } else { pal.accent },
+        None,
+        ALIGN_CENTER,
+        ALIGN_CENTER,
+        false,
+        None,
+    );
+    hits.push(HitRegion {
+        x: open_x,
+        y: open_y,
+        w: open_w,
+        h: close_sz,
+        action: open_act,
+    });
+
     let Some(rep) = input.selected_report_idx.and_then(|i| input.reports.get(i)) else {
         return 0.0;
     };
 
     let tc = tag_color(pal, rep.tag);
-    let title_w = (close_x - pad - 10.0 * s).max(80.0 * s);
+    let title_w = (open_x - pad - 8.0 * s).max(70.0 * s);
     push_text(
         text_cmds,
         &format!("{} · {}", rep.kind, rep.count_label),
@@ -1970,6 +2102,16 @@ unsafe fn render_full_detail_overlay(
             right_lbl: "CHU KỲ LẶP",
             right_val: non_empty_or_dash(&rep.repeat_rule),
         },
+    ];
+    if rep.completed_date.is_none() {
+        if let Some(note) = crate::lunar::rest_day_note(&rep.due_date) {
+            rows.push(DetailRow::Single {
+                lbl: "LƯU Ý LỊCH NGHỈ",
+                val: note,
+            });
+        }
+    }
+    rows.extend(vec![
         DetailRow::Pair {
             left_lbl: "NGÀY BAN HÀNH",
             left_val: non_empty_or_dash(&display_date(&rep.doc.issued)),
@@ -1990,7 +2132,7 @@ unsafe fn render_full_detail_overlay(
             right_lbl: "HIỆU LỰC",
             right_val: non_empty_or_dash(&rep.doc.effect_status),
         },
-    ];
+    ]);
     if !rep.doc.fields.is_empty() {
         rows.push(DetailRow::Single {
             lbl: "LĨNH VỰC CÔNG TÁC",

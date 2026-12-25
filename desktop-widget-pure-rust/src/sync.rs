@@ -20,6 +20,22 @@ fn default_tint_pct() -> u8 {
     38
 }
 
+fn default_zoom_pct() -> u32 {
+    100
+}
+
+fn default_show_lunar() -> bool {
+    true
+}
+
+fn default_day_font_size() -> u8 {
+    13
+}
+
+fn default_day_font_weight() -> u32 {
+    700
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetConfig {
@@ -32,6 +48,16 @@ pub struct WidgetConfig {
     pub blur_radius: u32, // 0..=36 (TRUE Gaussian blur radius on wallpaper mode)
     #[serde(default = "default_tint_pct")]
     pub tint_pct: u8, // 0..=85 (glass tint density)
+    #[serde(default = "default_zoom_pct")]
+    pub zoom_pct: u32, // 85..=130 widget scale factor
+    #[serde(default = "default_show_lunar")]
+    pub show_lunar: bool, // show Vietnamese lunar calendar dates & holidays
+    #[serde(default = "default_day_font_size")]
+    pub day_font_size: u8, // 10..=18 logical px for calendar day numerals
+    #[serde(default = "default_day_font_weight")]
+    pub day_font_weight: u32, // 300 | 400 | 500 | 600 | 700
+    #[serde(default)]
+    pub main_app_target: String, // local path (.exe/.html/.lnk) or PWA URL (https://...)
     pub sync_interval_min: u32, // 5 | 10 | 15 | 30
     pub locked: bool,
     pub notify_enabled: bool,
@@ -51,6 +77,11 @@ impl Default for WidgetConfig {
             blur_mode: default_blur_mode(),
             blur_radius: default_blur_radius(),
             tint_pct: default_tint_pct(),
+            zoom_pct: default_zoom_pct(),
+            show_lunar: default_show_lunar(),
+            day_font_size: default_day_font_size(),
+            day_font_weight: default_day_font_weight(),
+            main_app_target: String::new(),
             sync_interval_min: 10,
             locked: false,
             notify_enabled: true,

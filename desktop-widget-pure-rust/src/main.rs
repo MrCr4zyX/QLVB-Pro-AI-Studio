@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod desktop_pin;
+mod lunar;
 mod model;
 mod render;
 mod settings_win;
@@ -16,9 +17,10 @@ use model::{build_enriched_reports, today_iso, today_local_date, EnrichedReport,
 use render::{render_widget, BottomPanel, GdiPlusGuard, HitAction, HitRegion, ListMode, RenderInput};
 use serde_json::Value;
 use settings_win::{
-    open_settings_dialog, set_settings_status, take_pending_interval, take_pending_sync_creds,
-    take_pending_visual_patch, WM_APP_SETTINGS_INTERVAL, WM_APP_SETTINGS_RESET_POS,
-    WM_APP_SETTINGS_SYNC, WM_APP_SETTINGS_VISUAL,
+    open_settings_dialog, set_settings_status, take_pending_interval, take_pending_main_app_target,
+    take_pending_sync_creds, take_pending_visual_patch, WM_APP_SETTINGS_INTERVAL,
+    WM_APP_SETTINGS_OPEN_APP, WM_APP_SETTINGS_RESET_POS, WM_APP_SETTINGS_SYNC,
+    WM_APP_SETTINGS_VISUAL,
 };
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
@@ -43,8 +45,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
-    NIM_MODIFY, NOTIFYICONDATAW,
+    ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD,
+    NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
@@ -80,6 +82,41 @@ const TRAY_CMD_RESET_POS: usize = 1004;
 const TRAY_CMD_SETTINGS: usize = 1005;
 const TRAY_CMD_HIDE: usize = 1006;
 const TRAY_CMD_QUIT: usize = 1007;
+const TRAY_CMD_OPEN_APP: usize = 1008;
+
+fn calendar_logical_h(cfg: &WidgetConfig) -> f32 {
+    let mut h = CALENDAR_LOGICAL_H;
+    if cfg.show_lunar {
+        h += 44.0;
+    }
+    let extra_font = (cfg.day_font_size.clamp(10, 18) as f32 - 13.0).max(0.0);
+    h + extra_font * 4.5
+}
+
+fn effective_scale(dpi_scale: f32, zoom_pct: u32) -> f32 {
+    dpi_scale * (zoom_pct.clamp(85, 130) as f32 / 100.0)
+}
+
+fn launch_main_app(hwnd: HWND, target: &str) -> Result<(), String> {
+    let trimmed = target.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return Err("Chưa cấu hình đường dẫn hoặc link QLVB PRO. Hãy mở Cài đặt → Liên kết app chính.".to_string());
+    }
+    let lower = trimmed.to_lowercase();
+    let is_url = lower.starts_with("http://") || lower.starts_with("https://");
+    if !is_url && !std::path::Path::new(trimmed).exists() {
+        return Err(format!("Không tìm thấy tệp ứng dụng: {}", trimmed));
+    }
+    let op = to_wide_z("open");
+    let target_w = to_wide_z(trimmed);
+    let res = unsafe {
+        ShellExecuteW(hwnd, op.as_ptr(), target_w.as_ptr(), null(), null(), 1)
+    };
+    if (res as isize) <= 32 {
+        return Err("Không thể mở ứng dụng chính. Hãy kiểm tra đường dẫn hoặc URL.".to_string());
+    }
+    Ok(())
+}
 
 const VK_ESCAPE: usize = 0x1B;
 
@@ -104,6 +141,7 @@ fn copy_wide_fixed(dst: &mut [u16], text: &str) {
 struct WidgetApp {
     hwnd: HWND,
     hinst: HINSTANCE,
+    dpi_scale: f32,
     scale: f32,
     calendar_height: f32,
     width: u32,
@@ -144,7 +182,16 @@ thread_local! {
 }
 
 impl WidgetApp {
-    fn new(hwnd: HWND, hinst: HINSTANCE, config: WidgetConfig, scale: f32, x: i32, y: i32, w: u32, h: u32) -> Self {
+    fn new(
+        hwnd: HWND,
+        hinst: HINSTANCE,
+        config: WidgetConfig,
+        dpi_scale: f32,
+        x: i32,
+        y: i32,
+        w: u32,
+        h: u32,
+    ) -> Self {
         let today = today_local_date();
         let mut raw_sheet_data = None;
         let mut reports = Vec::new();
@@ -159,12 +206,15 @@ impl WidgetApp {
                 cfg.spreadsheet_name = cache.spreadsheet_name;
             }
         }
+        let eff_scale = effective_scale(dpi_scale, cfg.zoom_pct);
+        let cal_h = (calendar_logical_h(&cfg) * eff_scale).round();
 
         Self {
             hwnd,
             hinst,
-            scale,
-            calendar_height: (CALENDAR_LOGICAL_H * scale).round(),
+            dpi_scale,
+            scale: eff_scale,
+            calendar_height: cal_h,
             width: w,
             height: h,
             win_x: x,
@@ -196,6 +246,42 @@ impl WidgetApp {
             last_day_iso: today_iso(),
             last_notified_sig: String::new(),
             tray_added: false,
+        }
+    }
+
+    fn apply_effective_scale(&mut self) {
+        let next_scale = effective_scale(self.dpi_scale, self.config.zoom_pct);
+        let next_w = (DEFAULT_LOGICAL_W * next_scale).round() as u32;
+        let next_cal_h = (calendar_logical_h(&self.config) * next_scale).round();
+        let size_changed = next_w != self.width
+            || (next_cal_h - self.calendar_height).abs() > 0.5
+            || (next_scale - self.scale).abs() > 0.001;
+        self.scale = next_scale;
+        self.calendar_height = next_cal_h;
+        if size_changed {
+            // Keep right edge pinned neatly when zooming from top-right widget position
+            let right_edge = self.win_x + self.width as i32;
+            self.width = next_w;
+            self.win_x = right_edge - self.width as i32;
+            unsafe {
+                let hmon = MonitorFromPoint(
+                    POINT { x: self.win_x + 40, y: self.base_win_y + 40 },
+                    MONITOR_DEFAULTTONEAREST,
+                );
+                let mut info: MONITORINFO = std::mem::zeroed();
+                info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                if GetMonitorInfoW(hmon, &mut info) != 0 {
+                    if self.win_x < info.rcWork.left + 4 {
+                        self.win_x = info.rcWork.left + 4;
+                    }
+                    if self.win_x + self.width as i32 > info.rcWork.right - 4 {
+                        self.win_x = info.rcWork.right - self.width as i32 - 4;
+                    }
+                }
+            }
+            self.height = 0; // force SetWindowPos width+height update
+            self.sync_window_height();
+            self.wp_cache.invalidate_region();
         }
     }
 
@@ -678,6 +764,20 @@ impl WidgetApp {
                 self.sync_window_height();
                 self.request_redraw();
             }
+            HitAction::OpenMainApp => {
+                let target = self.config.main_app_target.clone();
+                if target.trim().is_empty() {
+                    self.status_banner = "Chưa đặt link/file QLVB PRO trong Cài đặt.".to_string();
+                    self.status_is_error = true;
+                    return Some(self.config.clone());
+                }
+                if let Err(err) = launch_main_app(self.hwnd, &target) {
+                    self.status_banner = err;
+                    self.status_is_error = true;
+                    self.request_redraw();
+                    return Some(self.config.clone());
+                }
+            }
             HitAction::SelectReport(idx) => {
                 self.selected_report_idx = Some(idx);
                 self.scroll_y = 0.0;
@@ -702,6 +802,7 @@ fn show_context_menu(hwnd: HWND, locked: bool) {
             let w = to_wide_z(txt);
             AppendMenuW(menu, MF_STRING, id, w.as_ptr());
         };
+        add(TRAY_CMD_OPEN_APP, "Mở app chính QLVB PRO");
         add(TRAY_CMD_SHOW, "Hiện lịch trên Desktop");
         add(TRAY_CMD_SYNC, "Đồng bộ Google Sheets ngay");
         add(
@@ -979,17 +1080,13 @@ unsafe extern "system" fn main_wndproc(
                 APP.with(|cell| {
                     if let Ok(mut guard) = cell.try_borrow_mut() {
                         if let Some(ref mut app) = *guard {
-                            app.scale = new_dpi / 96.0;
-                            app.calendar_height = (CALENDAR_LOGICAL_H * app.scale).round();
-                            app.width = (DEFAULT_LOGICAL_W * app.scale).round() as u32;
+                            app.dpi_scale = new_dpi / 96.0;
                             if !suggested.is_null() {
                                 app.win_x = (*suggested).left;
                                 app.win_y = (*suggested).top;
                                 app.base_win_y = app.win_y;
                             }
-                            app.height = 0; // force SetWindowPos width+height sync
-                            app.sync_window_height();
-                            app.wp_cache.invalidate_region();
+                            app.apply_effective_scale();
                             app.request_redraw();
                         }
                     }
@@ -1018,6 +1115,25 @@ unsafe extern "system" fn main_wndproc(
         WM_COMMAND => {
             let cmd = wparam & 0xFFFF;
             match cmd {
+                TRAY_CMD_OPEN_APP => {
+                    let open_cfg = APP.with(|cell| {
+                        let Ok(mut guard) = cell.try_borrow_mut() else {
+                            return None;
+                        };
+                        let app = guard.as_mut()?;
+                        let target = app.config.main_app_target.clone();
+                        if let Err(err) = launch_main_app(hwnd, &target) {
+                            app.status_banner = err;
+                            app.status_is_error = true;
+                            app.request_redraw();
+                            return Some(app.config.clone());
+                        }
+                        None
+                    });
+                    if let Some(cfg) = open_cfg {
+                        open_settings_dialog(hwnd, &cfg);
+                    }
+                }
                 TRAY_CMD_SHOW => {
                     set_user_hidden(false);
                     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -1082,28 +1198,45 @@ unsafe extern "system" fn main_wndproc(
             0
         }
         WM_APP_SETTINGS_VISUAL => {
-            if let Some((blur_mode, theme, blur_radius, tint_pct, notify, locked)) =
-                take_pending_visual_patch()
-            {
+            if let Some(patch) = take_pending_visual_patch() {
                 APP.with(|cell| {
                     if let Ok(mut guard) = cell.try_borrow_mut() {
                         if let Some(ref mut app) = *guard {
-                            let mode_changed = app.config.blur_mode != blur_mode
-                                || (blur_mode == "acrylic" && app.config.theme != theme);
-                            app.config.blur_mode = blur_mode;
-                            app.config.theme = theme;
-                            app.config.blur_radius = blur_radius;
-                            app.config.tint_pct = tint_pct;
-                            app.config.notify_enabled = notify;
-                            app.config.locked = locked;
+                            let mode_changed = app.config.blur_mode != patch.blur_mode
+                                || (patch.blur_mode == "acrylic" && app.config.theme != patch.theme);
+                            let layout_changed = app.config.zoom_pct != patch.zoom_pct
+                                || app.config.show_lunar != patch.show_lunar
+                                || app.config.day_font_size != patch.day_font_size;
+                            app.config.blur_mode = patch.blur_mode;
+                            app.config.theme = patch.theme;
+                            app.config.blur_radius = patch.blur_radius;
+                            app.config.tint_pct = patch.tint_pct;
+                            app.config.zoom_pct = patch.zoom_pct.clamp(85, 130);
+                            app.config.show_lunar = patch.show_lunar;
+                            app.config.day_font_size = patch.day_font_size.clamp(10, 18);
+                            app.config.day_font_weight = patch.day_font_weight.clamp(300, 700);
+                            app.config.notify_enabled = patch.notify_enabled;
+                            app.config.locked = patch.locked;
+                            app.config.main_app_target = patch.main_app_target;
                             let _ = save_config(&app.config);
                             if mode_changed {
                                 apply_window_backdrop(hwnd, &app.config.blur_mode, &app.config.theme);
+                            }
+                            if layout_changed {
+                                app.apply_effective_scale();
                             }
                             app.request_redraw();
                         }
                     }
                 });
+            }
+            0
+        }
+        WM_APP_SETTINGS_OPEN_APP => {
+            let target = take_pending_main_app_target().unwrap_or_default();
+            match launch_main_app(hwnd, &target) {
+                Ok(()) => set_settings_status("Đã mở ứng dụng chính QLVB PRO."),
+                Err(err) => set_settings_status(&err),
             }
             0
         }
@@ -1254,9 +1387,10 @@ fn main() {
     unsafe {
         let hinst = GetModuleHandleW(null());
         let dpi = GetDpiForSystem().max(96) as f32;
-        let mut scale = dpi / 96.0;
+        let mut dpi_scale = dpi / 96.0;
+        let mut scale = effective_scale(dpi_scale, config.zoom_pct);
         let mut w = (DEFAULT_LOGICAL_W * scale).round() as u32;
-        let mut h = (CALENDAR_LOGICAL_H * scale).round() as u32;
+        let mut h = (calendar_logical_h(&config) * scale).round() as u32;
 
         let (mut start_x, mut start_y) = match (config.window_x, config.window_y) {
             (Some(x), Some(y)) if is_on_any_monitor(x, y) => (x, y),
@@ -1301,11 +1435,12 @@ fn main() {
         // Sync exact per-monitor DPI so DWM never bitmap-scales the widget on 125%/150% displays
         let win_dpi = GetDpiForWindow(hwnd);
         if win_dpi >= 96 {
-            let exact_scale = win_dpi as f32 / 96.0;
-            if (exact_scale - scale).abs() > 0.01 {
-                scale = exact_scale;
+            let exact_dpi = win_dpi as f32 / 96.0;
+            if (exact_dpi - dpi_scale).abs() > 0.01 {
+                dpi_scale = exact_dpi;
+                scale = effective_scale(dpi_scale, config.zoom_pct);
                 w = (DEFAULT_LOGICAL_W * scale).round() as u32;
-                h = (CALENDAR_LOGICAL_H * scale).round() as u32;
+                h = (calendar_logical_h(&config) * scale).round() as u32;
                 let (nx, ny) = match (config.window_x, config.window_y) {
                     (Some(x), Some(y)) if is_on_any_monitor(x, y) => (x, y),
                     _ => default_top_right_position(w, h),
@@ -1324,7 +1459,7 @@ fn main() {
             }
         }
 
-        let mut app = WidgetApp::new(hwnd, hinst, config, scale, start_x, start_y, w, h);
+        let mut app = WidgetApp::new(hwnd, hinst, config, dpi_scale, start_x, start_y, w, h);
         app.add_tray_icon();
         apply_window_backdrop(hwnd, &app.config.blur_mode, &app.config.theme);
         pin_to_desktop(hwnd);
