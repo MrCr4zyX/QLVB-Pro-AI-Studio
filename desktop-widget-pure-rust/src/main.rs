@@ -11,8 +11,9 @@ mod wallpaper;
 
 use chrono::Datelike;
 use desktop_pin::{
-    apply_window_backdrop, is_user_hidden, keep_alive_on_desktop, pin_to_desktop, set_user_hidden,
-    try_acquire_single_instance,
+    apply_window_backdrop, install_desktop_event_hook, is_user_hidden, keep_alive_on_desktop,
+    pin_to_desktop, set_user_hidden, should_preserve_zorder, sync_desktop_zorder,
+    try_acquire_single_instance, uninstall_desktop_event_hook, WM_APP_DESKTOP_SYNC,
 };
 use model::{build_enriched_reports, today_iso, today_local_date, EnrichedReport, ReportTag};
 use reminders::{collect_due_notifications, load_reminders, save_reminders, ReminderItem};
@@ -79,6 +80,7 @@ const TIMER_WATCHDOG: usize = 1;
 const TIMER_AUTO_SYNC: usize = 2;
 const TIMER_STARTUP_NOTIFY: usize = 3;
 const TIMER_AUTO_COLLAPSE: usize = 4;
+const TIMER_WIN_D_RETRY: usize = 5;
 
 const TRAY_CMD_SHOW: usize = 1001;
 const TRAY_CMD_SYNC: usize = 1002;
@@ -976,7 +978,7 @@ unsafe extern "system" fn main_wndproc(
     match msg {
         WM_WINDOWPOSCHANGING if lparam != 0 => {
             let wp = lparam as *mut WINDOWPOS;
-            if !wp.is_null() && ((*wp).flags & SWP_NOZORDER) == 0 {
+            if !wp.is_null() && ((*wp).flags & SWP_NOZORDER) == 0 && !should_preserve_zorder() {
                 (*wp).hwndInsertAfter = HWND_BOTTOM;
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -1450,6 +1452,11 @@ unsafe extern "system" fn main_wndproc(
             });
             0
         }
+        WM_APP_DESKTOP_SYNC => {
+            sync_desktop_zorder(hwnd);
+            SetTimer(hwnd, TIMER_WIN_D_RETRY, 120, None);
+            0
+        }
         WM_APP_SYNC_DONE => {
             let payload = sync_slot().lock().ok().and_then(|mut g| g.take());
             let mut status_to_show: Option<String> = None;
@@ -1560,10 +1567,14 @@ unsafe extern "system" fn main_wndproc(
                         }
                     }
                 });
+            } else if wparam == TIMER_WIN_D_RETRY {
+                KillTimer(hwnd, TIMER_WIN_D_RETRY);
+                sync_desktop_zorder(hwnd);
             }
             0
         }
         WM_DESTROY => {
+            uninstall_desktop_event_hook();
             APP.with(|cell| {
                 if let Ok(mut guard) = cell.try_borrow_mut() {
                     if let Some(ref mut app) = *guard {
@@ -1672,6 +1683,7 @@ fn main() {
         app.add_tray_icon();
         apply_window_backdrop(hwnd, &app.config.blur_mode, &app.config.theme);
         pin_to_desktop(hwnd);
+        install_desktop_event_hook(hwnd);
         app.render_and_present(None);
         app.reset_auto_sync_timer();
         SetTimer(hwnd, TIMER_WATCHDOG, 3000, None);
