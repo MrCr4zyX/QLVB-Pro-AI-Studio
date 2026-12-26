@@ -3,6 +3,7 @@
 mod desktop_pin;
 mod lunar;
 mod model;
+mod reminders;
 mod render;
 mod settings_win;
 mod sync;
@@ -14,12 +15,14 @@ use desktop_pin::{
     try_acquire_single_instance,
 };
 use model::{build_enriched_reports, today_iso, today_local_date, EnrichedReport, ReportTag};
+use reminders::{collect_due_notifications, load_reminders, save_reminders, ReminderItem};
 use render::{render_widget, BottomPanel, GdiPlusGuard, HitAction, HitRegion, ListMode, RenderInput};
 use serde_json::Value;
 use settings_win::{
-    open_settings_dialog, set_settings_status, take_pending_interval, take_pending_main_app_target,
-    take_pending_sync_creds, take_pending_visual_patch, WM_APP_SETTINGS_INTERVAL,
-    WM_APP_SETTINGS_OPEN_APP, WM_APP_SETTINGS_RESET_POS, WM_APP_SETTINGS_SYNC,
+    notify_reminders_updated, open_settings_dialog, open_settings_dialog_tab, set_settings_status,
+    take_pending_interval, take_pending_main_app_target, take_pending_sync_creds,
+    take_pending_visual_patch, WM_APP_SETTINGS_INTERVAL, WM_APP_SETTINGS_OPEN_APP,
+    WM_APP_SETTINGS_REMINDERS, WM_APP_SETTINGS_RESET_POS, WM_APP_SETTINGS_SYNC,
     WM_APP_SETTINGS_VISUAL,
 };
 use std::cell::RefCell;
@@ -76,7 +79,6 @@ const TIMER_WATCHDOG: usize = 1;
 const TIMER_AUTO_SYNC: usize = 2;
 const TIMER_STARTUP_NOTIFY: usize = 3;
 const TIMER_AUTO_COLLAPSE: usize = 4;
-const PANEL_AUTO_COLLAPSE_MS: u32 = 45_000;
 
 const TRAY_CMD_SHOW: usize = 1001;
 const TRAY_CMD_SYNC: usize = 1002;
@@ -86,6 +88,7 @@ const TRAY_CMD_SETTINGS: usize = 1005;
 const TRAY_CMD_HIDE: usize = 1006;
 const TRAY_CMD_QUIT: usize = 1007;
 const TRAY_CMD_OPEN_APP: usize = 1008;
+const TRAY_CMD_REMINDERS: usize = 1009;
 
 fn calendar_logical_h(cfg: &WidgetConfig) -> f32 {
     let mut h = CALENDAR_LOGICAL_H;
@@ -157,6 +160,7 @@ struct WidgetApp {
     config: WidgetConfig,
     raw_sheet_data: Option<Value>,
     reports: Vec<EnrichedReport>,
+    reminders: Vec<ReminderItem>,
     list_indices: Vec<usize>,
     selected_report_idx: Option<usize>,
     current_year: i32,
@@ -232,6 +236,7 @@ impl WidgetApp {
             config: cfg,
             raw_sheet_data,
             reports,
+            reminders: load_reminders(),
             list_indices: Vec::new(),
             selected_report_idx: None,
             current_year: today.year(),
@@ -349,6 +354,7 @@ impl WidgetApp {
             scale: self.scale,
             config: &self.config,
             reports: &self.reports,
+            reminders: &self.reminders,
             list_indices: &self.list_indices,
             selected_report_idx: self.selected_report_idx,
             current_year: self.current_year,
@@ -699,9 +705,18 @@ impl WidgetApp {
     }
 
     fn reset_auto_collapse_timer(&self) {
-        if self.bottom_panel != BottomPanel::Closed {
+        if self.bottom_panel == BottomPanel::Closed {
+            return;
+        }
+        let secs = match self.config.auto_collapse_sec {
+            0 | 15 | 30 | 45 | 60 => self.config.auto_collapse_sec,
+            _ => 45,
+        };
+        if secs == 0 {
+            self.stop_auto_collapse_timer();
+        } else {
             unsafe {
-                SetTimer(self.hwnd, TIMER_AUTO_COLLAPSE, PANEL_AUTO_COLLAPSE_MS, None);
+                SetTimer(self.hwnd, TIMER_AUTO_COLLAPSE, secs * 1000, None);
             }
         }
     }
@@ -725,11 +740,11 @@ impl WidgetApp {
         self.request_redraw();
     }
 
-    fn handle_click_action(&mut self, action: HitAction) -> Option<WidgetConfig> {
+    fn handle_click_action(&mut self, action: HitAction) -> Option<(WidgetConfig, u8, Option<String>)> {
         match action {
             HitAction::Sync => {
                 if self.config.web_app_url.trim().is_empty() || self.config.secret.trim().is_empty() {
-                    return Some(self.config.clone());
+                    return Some((self.config.clone(), 0, None));
                 }
                 self.start_sync(None, None);
             }
@@ -739,7 +754,7 @@ impl WidgetApp {
                 self.request_redraw();
             }
             HitAction::OpenSettings => {
-                return Some(self.config.clone());
+                return Some((self.config.clone(), 0, None));
             }
             HitAction::FilterOverdue => {
                 self.list_mode = ListMode::Overdue;
@@ -840,13 +855,13 @@ impl WidgetApp {
                 if target.trim().is_empty() {
                     self.status_banner = "Chưa đặt link/file QLVB PRO trong Cài đặt.".to_string();
                     self.status_is_error = true;
-                    return Some(self.config.clone());
+                    return Some((self.config.clone(), 0, None));
                 }
                 if let Err(err) = launch_main_app(self.hwnd, &target) {
                     self.status_banner = err;
                     self.status_is_error = true;
                     self.request_redraw();
-                    return Some(self.config.clone());
+                    return Some((self.config.clone(), 0, None));
                 }
             }
             HitAction::SelectReport(idx) => {
@@ -858,6 +873,19 @@ impl WidgetApp {
                 self.sync_window_height();
                 self.reset_auto_collapse_timer();
                 self.request_redraw();
+            }
+            HitAction::AddReminderForDay(iso) => {
+                self.reset_auto_collapse_timer();
+                return Some((self.config.clone(), 1, Some(iso)));
+            }
+            HitAction::ToggleReminderDone(rid, iso) => {
+                if let Some(item) = self.reminders.iter_mut().find(|r| r.id == rid) {
+                    item.toggle_done_on(&iso);
+                    let _ = save_reminders(&self.reminders);
+                    notify_reminders_updated();
+                    self.reset_auto_collapse_timer();
+                    self.request_redraw();
+                }
             }
             HitAction::DragHeader => {}
         }
@@ -888,6 +916,7 @@ fn show_context_menu(hwnd: HWND, locked: bool) {
             },
         );
         add(TRAY_CMD_RESET_POS, "Về góc phải màn hình");
+        add(TRAY_CMD_REMINDERS, "Nhắc việc cá nhân...");
         add(TRAY_CMD_SETTINGS, "Cài đặt đồng bộ && kính mờ...");
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         add(TRAY_CMD_HIDE, "Tạm ẩn xuống khay");
@@ -1077,8 +1106,12 @@ unsafe extern "system" fn main_wndproc(
                 }
                 None
             });
-            if let Some(cfg) = open_cfg {
-                open_settings_dialog(hwnd, &cfg);
+            if let Some((cfg, tab, prefill)) = open_cfg {
+                if tab == 0 && prefill.is_none() {
+                    open_settings_dialog(hwnd, &cfg);
+                } else {
+                    open_settings_dialog_tab(hwnd, &cfg, tab, prefill.as_deref());
+                }
             }
             0
         }
@@ -1294,6 +1327,14 @@ unsafe extern "system" fn main_wndproc(
                     });
                     pin_to_desktop(hwnd);
                 }
+                TRAY_CMD_REMINDERS => {
+                    let cfg = APP.with(|cell| {
+                        cell.try_borrow().ok().and_then(|g| g.as_ref().map(|a| a.config.clone()))
+                    });
+                    if let Some(c) = cfg {
+                        open_settings_dialog_tab(hwnd, &c, 1, None);
+                    }
+                }
                 TRAY_CMD_SETTINGS => {
                     let cfg = APP.with(|cell| {
                         cell.try_borrow().ok().and_then(|g| g.as_ref().map(|a| a.config.clone()))
@@ -1326,7 +1367,14 @@ unsafe extern "system" fn main_wndproc(
                             app.config.zoom_pct = patch.zoom_pct.clamp(85, 130);
                             app.config.show_lunar = patch.show_lunar;
                             app.config.day_font_size = patch.day_font_size.clamp(10, 18);
+                            let clean_auto_collapse = match patch.auto_collapse_sec {
+                                0 | 15 | 30 | 45 | 60 => patch.auto_collapse_sec,
+                                _ => 45,
+                            };
+                            let auto_collapse_changed =
+                                app.config.auto_collapse_sec != clean_auto_collapse;
                             app.config.day_font_weight = patch.day_font_weight.clamp(300, 700);
+                            app.config.auto_collapse_sec = clean_auto_collapse;
                             app.config.notify_enabled = patch.notify_enabled;
                             app.config.locked = patch.locked;
                             app.config.main_app_target = patch.main_app_target;
@@ -1336,6 +1384,9 @@ unsafe extern "system" fn main_wndproc(
                             }
                             if layout_changed {
                                 app.apply_effective_scale();
+                            }
+                            if auto_collapse_changed {
+                                app.reset_auto_collapse_timer();
                             }
                             app.request_redraw();
                         }
@@ -1383,6 +1434,17 @@ unsafe extern "system" fn main_wndproc(
                 if let Ok(mut guard) = cell.try_borrow_mut() {
                     if let Some(ref mut app) = *guard {
                         app.reset_position_top_right();
+                    }
+                }
+            });
+            0
+        }
+        WM_APP_SETTINGS_REMINDERS => {
+            APP.with(|cell| {
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ref mut app) = *guard {
+                        app.reminders = load_reminders();
+                        app.request_redraw();
                     }
                 }
             });
@@ -1452,6 +1514,17 @@ unsafe extern "system" fn main_wndproc(
                                 }
                                 app.request_redraw();
                                 app.maybe_send_tray_alert();
+                            }
+                            let (due_alerts, rem_dirty) =
+                                collect_due_notifications(&mut app.reminders, chrono::Local::now());
+                            if rem_dirty {
+                                let _ = save_reminders(&app.reminders);
+                                notify_reminders_updated();
+                            }
+                            if app.config.notify_enabled && app.tray_added {
+                                for (title, body) in due_alerts {
+                                    app.show_balloon(&title, &body);
+                                }
                             }
                         }
                     }

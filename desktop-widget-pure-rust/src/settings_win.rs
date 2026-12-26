@@ -1,4 +1,10 @@
 use crate::desktop_pin::{is_autostart_enabled, set_autostart_enabled};
+use crate::model::{format_iso, today_iso, today_local_date};
+use crate::reminders::{
+    format_date_input_from_iso, generate_reminder_id, load_reminders, next_occurrence_date,
+    parse_date_input, parse_time_input, save_reminders, ReminderCalType, ReminderItem,
+    ReminderRepeat,
+};
 use crate::sync::{decode_quick_bundle, is_valid_apps_script_url, resolve_data_dir, WidgetConfig};
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
@@ -39,8 +45,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     ES_MULTILINE, ES_PASSWORD, IDC_ARROW, SM_CXSCREEN, SM_CYSCREEN, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SW_HIDE, SW_SHOW, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_KEYDOWN,
     WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_PAINT, WM_SETFONT, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_POPUP,
-    WS_TABSTOP, WS_VISIBLE,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETFONT, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN,
+    WS_POPUP, WS_TABSTOP, WS_VISIBLE,
 };
 
 pub const WM_APP_SETTINGS_VISUAL: u32 = WM_APP + 10;
@@ -48,6 +54,7 @@ pub const WM_APP_SETTINGS_SYNC: u32 = WM_APP + 11;
 pub const WM_APP_SETTINGS_RESET_POS: u32 = WM_APP + 12;
 pub const WM_APP_SETTINGS_INTERVAL: u32 = WM_APP + 13;
 pub const WM_APP_SETTINGS_OPEN_APP: u32 = WM_APP + 14;
+pub const WM_APP_SETTINGS_REMINDERS: u32 = WM_APP + 15;
 
 #[derive(Debug, Clone)]
 pub struct SettingsVisualPatch {
@@ -59,6 +66,7 @@ pub struct SettingsVisualPatch {
     pub show_lunar: bool,
     pub day_font_size: u8,
     pub day_font_weight: u32,
+    pub auto_collapse_sec: u32,
     pub notify_enabled: bool,
     pub locked: bool,
     pub main_app_target: String,
@@ -68,6 +76,10 @@ const ID_BUNDLE_EDIT: isize = 201;
 const ID_URL_EDIT: isize = 202;
 const ID_SECRET_EDIT: isize = 203;
 const ID_MAIN_APP_EDIT: isize = 204;
+const ID_REM_TITLE_EDIT: isize = 205;
+const ID_REM_DATE_EDIT: isize = 206;
+const ID_REM_TIME_EDIT: isize = 207;
+const ID_REM_NOTE_EDIT: isize = 208;
 
 const ES_AUTOVSCROLL: u32 = 0x0040;
 const EM_SETLIMITTEXT: u32 = 0x00C5;
@@ -102,9 +114,12 @@ const FILL_MODE_ALTERNATE: i32 = 0;
 
 // Logical dimensions (scaled by GetDpiForSystem() / 96.0)
 const WIN_W: f32 = 478.0;
-const WIN_H: f32 = 736.0;
-
 const HDR_H: f32 = 50.0;
+const TAB_BAR_Y: f32 = HDR_H;
+const TAB_BAR_H: f32 = 34.0;
+const WIN_H: f32 = 764.0 + TAB_BAR_H;
+const REM_WIN_H: f32 = 640.0;
+
 const CARD_X: f32 = 12.0;
 const CARD_W: f32 = WIN_W - 24.0;
 const INNER_X: f32 = CARD_X + 12.0;
@@ -113,54 +128,81 @@ const HALF_GAP: f32 = 14.0;
 const HALF_W: f32 = (INNER_W - HALF_GAP) * 0.5;
 const RIGHT_COL_X: f32 = INNER_X + HALF_W + HALF_GAP;
 
-// Card 1: Google Sheets sync (58..282 when expanded, 58..92 when collapsed)
-const C1_Y: f32 = 58.0;
+// Tab 0 (Cài đặt) — Card 1: Google Sheets sync
+const C1_Y: f32 = 58.0 + TAB_BAR_H;
 const C1_H: f32 = 224.0;
 const C1_H_COLLAPSED: f32 = 34.0;
 const C1_COLLAPSE_DELTA: f32 = C1_H - C1_H_COLLAPSED;
-const BUNDLE_Y: f32 = 99.0;
+const BUNDLE_Y: f32 = 99.0 + TAB_BAR_H;
 const BUNDLE_H: f32 = 38.0;
-const BTN_APPLY_Y: f32 = 142.0;
+const BTN_APPLY_Y: f32 = 142.0 + TAB_BAR_H;
 const BTN_APPLY_H: f32 = 24.0;
-const URL_Y: f32 = 172.0;
+const URL_Y: f32 = 172.0 + TAB_BAR_H;
 const URL_H: f32 = 24.0;
-const SECRET_Y: f32 = 201.0;
+const SECRET_Y: f32 = 201.0 + TAB_BAR_H;
 const SECRET_H: f32 = 24.0;
 const TOGGLE_SEC_W: f32 = 60.0;
-const BTN_SAVE_Y: f32 = 230.0;
+const BTN_SAVE_Y: f32 = 230.0 + TAB_BAR_H;
 const BTN_SAVE_H: f32 = 24.0;
-const STATUS_Y: f32 = 257.0;
+const STATUS_Y: f32 = 257.0 + TAB_BAR_H;
 const STATUS_H: f32 = 20.0;
 
-// Card 2: Glass, Zoom & Calendar (290..546)
-const C2_Y: f32 = 290.0;
+// Tab 0 — Card 2: Glass, Zoom & Calendar
+const C2_Y: f32 = 290.0 + TAB_BAR_H;
 const C2_H: f32 = 256.0;
-const ROW_BLUR_Y: f32 = 318.0;
-const ROW_THEME_Y: f32 = 345.0;
-const SLIDER_TOP_LBL_Y: f32 = 374.0;
-const SLIDER_TOP_Y: f32 = 389.0;
-const SLIDER_MID_LBL_Y: f32 = 411.0;
-const SLIDER_MID_Y: f32 = 426.0;
-const ROW_WEIGHT_Y: f32 = 451.0;
-const TOG_LUNAR_Y: f32 = 480.0;
-const PREVIEW_BOX_Y: f32 = 506.0;
+const ROW_BLUR_Y: f32 = 318.0 + TAB_BAR_H;
+const ROW_THEME_Y: f32 = 345.0 + TAB_BAR_H;
+const SLIDER_TOP_LBL_Y: f32 = 374.0 + TAB_BAR_H;
+const SLIDER_TOP_Y: f32 = 389.0 + TAB_BAR_H;
+const SLIDER_MID_LBL_Y: f32 = 411.0 + TAB_BAR_H;
+const SLIDER_MID_Y: f32 = 426.0 + TAB_BAR_H;
+const ROW_WEIGHT_Y: f32 = 451.0 + TAB_BAR_H;
+const TOG_LUNAR_Y: f32 = 480.0 + TAB_BAR_H;
+const PREVIEW_BOX_Y: f32 = 506.0 + TAB_BAR_H;
 const PREVIEW_BOX_H: f32 = 32.0;
 
-// Card 3: Main app link & System (554..692)
-const C3_Y: f32 = 554.0;
-const C3_H: f32 = 138.0;
-const MAIN_APP_Y: f32 = 580.0;
+// Tab 0 — Card 3: Main app link & System
+const C3_Y: f32 = 554.0 + TAB_BAR_H;
+const C3_H: f32 = 166.0;
+const MAIN_APP_Y: f32 = 580.0 + TAB_BAR_H;
 const MAIN_APP_H: f32 = 24.0;
 const BTN_PICK_APP_W: f32 = 72.0;
 const BTN_TEST_APP_W: f32 = 58.0;
-const ROW_INT_Y: f32 = 610.0;
-const TOG_NOTIFY_Y: f32 = 636.0;
-const TOG_AUTO_Y: f32 = 654.0;
-const TOG_LOCK_Y: f32 = 672.0;
+const ROW_INT_Y: f32 = 610.0 + TAB_BAR_H;
+const ROW_AUTOHIDE_Y: f32 = 638.0 + TAB_BAR_H;
+const TOG_NOTIFY_Y: f32 = 664.0 + TAB_BAR_H;
+const TOG_AUTO_Y: f32 = 682.0 + TAB_BAR_H;
+const TOG_LOCK_Y: f32 = 700.0 + TAB_BAR_H;
 
-// Footer (700..726)
-const FOOTER_Y: f32 = 700.0;
+// Tab 0 — Footer
+const FOOTER_Y: f32 = 728.0 + TAB_BAR_H;
 const FOOTER_BTN_H: f32 = 26.0;
+
+// Tab 1 (Nhắc việc) — Form card (92..316) & List card (324..596) & Footer (604..630)
+const REM_FORM_Y: f32 = 92.0;
+const REM_FORM_H: f32 = 224.0;
+const REM_TITLE_Y: f32 = 118.0;
+const REM_TITLE_H: f32 = 24.0;
+const REM_DATE_ROW_Y: f32 = 148.0;
+const REM_DATE_W: f32 = 112.0;
+const REM_TIME_X: f32 = INNER_X + 38.0 + REM_DATE_W + 10.0 + 28.0;
+const REM_TIME_W: f32 = 68.0;
+const REM_CAL_X: f32 = REM_TIME_X + REM_TIME_W + 10.0;
+const REM_CAL_W: f32 = INNER_X + INNER_W - REM_CAL_X;
+const REM_REPEAT_Y: f32 = 178.0;
+const REM_BEFORE_Y: f32 = 206.0;
+const REM_NOTE_Y: f32 = 235.0;
+const REM_NOTE_H: f32 = 24.0;
+const REM_BTN_Y: f32 = 265.0;
+const REM_BTN_H: f32 = 24.0;
+const REM_STATUS_Y: f32 = 292.0;
+const REM_STATUS_H: f32 = 18.0;
+
+const REM_LIST_Y: f32 = 324.0;
+const REM_LIST_H: f32 = 272.0;
+const REM_LIST_BODY_Y: f32 = 354.0;
+const REM_LIST_BODY_H: f32 = 234.0;
+const REM_FOOTER_Y: f32 = 604.0;
 
 const fn argb(a: u8, r: u8, g: u8, b: u8) -> u32 {
     ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
@@ -281,6 +323,8 @@ const STATUS_ERROR: u8 = 2;
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum HitId {
     DragHeader,
+    TabSettings,
+    TabReminders,
     ThemeMoon,
     ThemeSun,
     CloseHeader,
@@ -299,11 +343,22 @@ enum HitId {
     ToggleLunar,
     BrowseMainApp,
     TestMainApp,
-    Interval(u8), // 0=5, 1=10, 2=15, 3=30
+    Interval(u8),        // 0=5, 1=10, 2=15, 3=30, 4=60, 5=1440
+    AutoCollapseSec(u8), // 0=15s, 1=30s, 2=45s, 3=60s, 4=0 (off)
     ToggleNotify,
     ToggleAutostart,
     ToggleLocked,
     ResetPos,
+    // Reminders tab actions
+    RemCalType(u8),   // 0=solar, 1=lunar
+    RemRepeat(u8),    // 0=none, 1=monthly, 2=yearly
+    RemBefore(u8),    // 0=0m, 1=15m, 2=30m, 3=60m
+    RemSave,
+    RemCancelEdit,
+    RemFilter(u8),    // 0=upcoming, 1=all, 2=done
+    RemToggleDone(String),
+    RemEdit(String),
+    RemDelete(String),
 }
 
 #[derive(Debug, Clone)]
@@ -332,6 +387,7 @@ struct SettingsCtx {
     edit_brush: HBRUSH,
     secret_hidden: bool,
     sync_expanded: bool,
+    active_tab: u8, // 0=Cài đặt, 1=Nhắc việc
     focused_edit: isize,
     status_msg: String,
     status_tone: u8,
@@ -345,6 +401,7 @@ struct SettingsCtx {
     show_lunar: bool,
     day_font_size: u8,
     day_font_weight: u32,
+    auto_collapse_sec: u32,
     main_app_target: String,
     sync_interval_min: u32,
     notify_enabled: bool,
@@ -356,6 +413,21 @@ struct SettingsCtx {
     ctrl_url: HWND,
     ctrl_secret: HWND,
     ctrl_main_app: HWND,
+    // Reminders tab state & edit controls
+    reminders: Vec<ReminderItem>,
+    rem_editing_id: Option<String>,
+    rem_cal_type: ReminderCalType,
+    rem_repeat: ReminderRepeat,
+    rem_before_min: u32,
+    rem_filter: u8, // 0=upcoming, 1=all, 2=done
+    rem_scroll_y: f32,
+    rem_max_scroll: f32,
+    rem_status_msg: String,
+    rem_status_tone: u8,
+    ctrl_rem_title: HWND,
+    ctrl_rem_date: HWND,
+    ctrl_rem_time: HWND,
+    ctrl_rem_note: HWND,
     hover: Option<HitId>,
     tracking_leave: bool,
     dragging_win: bool,
@@ -450,19 +522,110 @@ unsafe fn sync_edit_brush(ctx: &mut SettingsCtx) {
     }
 }
 
-unsafe fn refresh_edit_controls(
-    hwnd: HWND,
-    ctrl_bundle: HWND,
-    ctrl_url: HWND,
-    ctrl_secret: HWND,
-    ctrl_main_app: HWND,
-) {
-    for h in [ctrl_bundle, ctrl_url, ctrl_secret, ctrl_main_app] {
+unsafe fn refresh_edit_controls(hwnd: HWND, edits: &[HWND]) {
+    for &h in edits {
         if !h.is_null() {
             InvalidateRect(h, null(), 1);
         }
     }
     InvalidateRect(hwnd, null(), 0);
+}
+
+unsafe fn sync_settings_layout(hwnd: HWND) {
+    let layout = SETTINGS_CTX.with(|cell| {
+        let Ok(mut guard) = cell.try_borrow_mut() else {
+            return None;
+        };
+        let c = guard.as_mut()?;
+        let dy = if c.sync_expanded { 0.0 } else { -C1_COLLAPSE_DELTA };
+        let logical_h = if c.active_tab == 1 {
+            REM_WIN_H
+        } else {
+            WIN_H + dy
+        };
+        let new_h = (logical_h * c.scale).round() as u32;
+        c.height = new_h;
+        c.canvas_bgra.resize((c.width * new_h * 4) as usize, 0);
+        Some((
+            c.active_tab,
+            c.sync_expanded,
+            c.scale,
+            c.width,
+            new_h,
+            dy,
+            [c.ctrl_bundle, c.ctrl_url, c.ctrl_secret, c.ctrl_main_app],
+            [
+                c.ctrl_rem_title,
+                c.ctrl_rem_date,
+                c.ctrl_rem_time,
+                c.ctrl_rem_note,
+            ],
+        ))
+    });
+    if let Some((tab, expanded, scale, w, h, dy, set_ctrls, rem_ctrls)) = layout {
+        let sw_sync = if tab == 0 && expanded { SW_SHOW } else { SW_HIDE };
+        let sw_main = if tab == 0 { SW_SHOW } else { SW_HIDE };
+        let sw_rem = if tab == 1 { SW_SHOW } else { SW_HIDE };
+
+        ShowWindow(set_ctrls[0], sw_sync);
+        ShowWindow(set_ctrls[1], sw_sync);
+        ShowWindow(set_ctrls[2], sw_sync);
+        ShowWindow(set_ctrls[3], sw_main);
+        for h_rem in rem_ctrls {
+            ShowWindow(h_rem, sw_rem);
+        }
+
+        if tab == 0 {
+            let pad_in = 8.0;
+            SetWindowPos(
+                set_ctrls[3],
+                null_mut(),
+                sp(INNER_X + pad_in, scale),
+                sp(MAIN_APP_Y + dy + 4.0, scale),
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER,
+            );
+        }
+        SetWindowPos(
+            hwnd,
+            null_mut(),
+            0,
+            0,
+            w as i32,
+            h as i32,
+            SWP_NOMOVE | SWP_NOZORDER,
+        );
+        let all = [
+            set_ctrls[0],
+            set_ctrls[1],
+            set_ctrls[2],
+            set_ctrls[3],
+            rem_ctrls[0],
+            rem_ctrls[1],
+            rem_ctrls[2],
+            rem_ctrls[3],
+        ];
+        refresh_edit_controls(hwnd, &all);
+    }
+}
+
+pub fn notify_reminders_updated() {
+    let dlg = SETTINGS_CTX.with(|cell| {
+        let Ok(mut guard) = cell.try_borrow_mut() else {
+            return None;
+        };
+        let c = guard.as_mut()?;
+        c.reminders = load_reminders();
+        Some(c.hwnd)
+    });
+    if let Some(h) = dlg {
+        if !h.is_null() {
+            unsafe {
+                InvalidateRect(h, null(), 0);
+            }
+        }
+    }
 }
 
 unsafe fn create_edit(
@@ -515,6 +678,7 @@ pub fn take_pending_visual_patch() -> Option<SettingsVisualPatch> {
             show_lunar: c.show_lunar,
             day_font_size: c.day_font_size,
             day_font_weight: c.day_font_weight,
+            auto_collapse_sec: c.auto_collapse_sec,
             notify_enabled: c.notify_enabled,
             locked: c.locked,
             main_app_target: c.main_app_target.clone(),
@@ -589,15 +753,48 @@ fn update_status_inline(msg: &str, tone: u8) {
 }
 
 pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
+    open_settings_dialog_tab(main_hwnd, cfg, 0, None);
+}
+
+pub fn open_settings_dialog_tab(
+    main_hwnd: HWND,
+    cfg: &WidgetConfig,
+    initial_tab: u8,
+    prefill_date_iso: Option<&str>,
+) {
     let existing = SETTINGS_CTX.with(|cell| {
-        let Ok(guard) = cell.try_borrow() else {
+        let Ok(mut guard) = cell.try_borrow_mut() else {
             return None;
         };
-        guard.as_ref().map(|c| c.hwnd)
+        let c = guard.as_mut()?;
+        c.active_tab = initial_tab.min(1);
+        c.reminders = load_reminders();
+        let prefill_ctrl = if let Some(iso) = prefill_date_iso {
+            c.rem_editing_id = None;
+            c.rem_cal_type = ReminderCalType::Solar;
+            c.rem_status_msg = format!(
+                "Điền nội dung nhắc cho ngày {}.",
+                format_date_input_from_iso(iso, ReminderCalType::Solar)
+            );
+            c.rem_status_tone = STATUS_INFO;
+            Some((
+                c.ctrl_rem_date,
+                format_date_input_from_iso(iso, ReminderCalType::Solar),
+                c.ctrl_rem_title,
+            ))
+        } else {
+            None
+        };
+        Some((c.hwnd, prefill_ctrl))
     });
-    if let Some(h) = existing {
+    if let Some((h, prefill_ctrl)) = existing {
         if !h.is_null() {
             unsafe {
+                if let Some((cd, date_txt, ct)) = prefill_ctrl {
+                    set_text(cd, &date_txt);
+                    set_text(ct, "");
+                }
+                sync_settings_layout(h);
                 ShowWindow(h, SW_SHOW);
                 SetForegroundWindow(h);
             }
@@ -637,9 +834,10 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
         ACTIVE_EDIT_BG.with(|c| c.set(pal.input_gdi));
         ACTIVE_EDIT_FG.with(|c| c.set(pal.input_text_gdi));
 
+        let active_tab = initial_tab.min(1);
         let sync_expanded = cfg.web_app_url.trim().is_empty() || cfg.secret.trim().is_empty();
         let dy = if sync_expanded { 0.0 } else { -C1_COLLAPSE_DELTA };
-        let logical_h = WIN_H + dy;
+        let logical_h = if active_tab == 1 { REM_WIN_H } else { WIN_H + dy };
 
         let dpi = GetDpiForSystem().max(96) as f32;
         let scale = dpi / 96.0;
@@ -740,17 +938,87 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
             edit_font,
             2048,
         );
-        if !sync_expanded {
-            ShowWindow(ctrl_bundle, SW_HIDE);
-            ShowWindow(ctrl_url, SW_HIDE);
-            ShowWindow(ctrl_secret, SW_HIDE);
-        }
+        let init_date_iso = prefill_date_iso.unwrap_or(&today_iso()).to_string();
+        let init_date_str = format_date_input_from_iso(&init_date_iso, ReminderCalType::Solar);
+        let ctrl_rem_title = create_edit(
+            hinst,
+            hwnd,
+            "",
+            ES_AUTOHSCROLL as u32,
+            sp(INNER_X + 74.0 + pad_in, scale),
+            sp(REM_TITLE_Y + 4.0, scale),
+            sp(INNER_W - 74.0 - pad_in * 2.0, scale),
+            sp(REM_TITLE_H - 8.0, scale),
+            ID_REM_TITLE_EDIT,
+            edit_font,
+            240,
+        );
+        let ctrl_rem_date = create_edit(
+            hinst,
+            hwnd,
+            &init_date_str,
+            ES_AUTOHSCROLL as u32,
+            sp(INNER_X + 38.0 + pad_in, scale),
+            sp(REM_DATE_ROW_Y + 4.0, scale),
+            sp(REM_DATE_W - pad_in * 2.0, scale),
+            sp(24.0 - 8.0, scale),
+            ID_REM_DATE_EDIT,
+            edit_font,
+            32,
+        );
+        let ctrl_rem_time = create_edit(
+            hinst,
+            hwnd,
+            "",
+            ES_AUTOHSCROLL as u32,
+            sp(REM_TIME_X + pad_in, scale),
+            sp(REM_DATE_ROW_Y + 4.0, scale),
+            sp(REM_TIME_W - pad_in * 2.0, scale),
+            sp(24.0 - 8.0, scale),
+            ID_REM_TIME_EDIT,
+            edit_font,
+            16,
+        );
+        let ctrl_rem_note = create_edit(
+            hinst,
+            hwnd,
+            "",
+            ES_AUTOHSCROLL as u32,
+            sp(INNER_X + 74.0 + pad_in, scale),
+            sp(REM_NOTE_Y + 4.0, scale),
+            sp(INNER_W - 74.0 - pad_in * 2.0, scale),
+            sp(REM_NOTE_H - 8.0, scale),
+            ID_REM_NOTE_EDIT,
+            edit_font,
+            400,
+        );
+
+        let sw_sync = if active_tab == 0 && sync_expanded { SW_SHOW } else { SW_HIDE };
+        let sw_main = if active_tab == 0 { SW_SHOW } else { SW_HIDE };
+        let sw_rem = if active_tab == 1 { SW_SHOW } else { SW_HIDE };
+        ShowWindow(ctrl_bundle, sw_sync);
+        ShowWindow(ctrl_url, sw_sync);
+        ShowWindow(ctrl_secret, sw_sync);
+        ShowWindow(ctrl_main_app, sw_main);
+        ShowWindow(ctrl_rem_title, sw_rem);
+        ShowWindow(ctrl_rem_date, sw_rem);
+        ShowWindow(ctrl_rem_time, sw_rem);
+        ShowWindow(ctrl_rem_note, sw_rem);
 
         let data_folder = resolve_data_dir()
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("QLVB_PureWidget_Data")
             .to_string();
+        let reminders = load_reminders();
+        let rem_status = if let Some(iso) = prefill_date_iso {
+            format!(
+                "Điền nội dung nhắc cho ngày {}.",
+                format_date_input_from_iso(iso, ReminderCalType::Solar)
+            )
+        } else {
+            "Ví dụ ngày: 20/01/2027 hoặc 15/12 (lặp hằng năm). Giờ trống = nhắc 08:00.".to_string()
+        };
 
         SETTINGS_CTX.with(|cell| {
             *cell.borrow_mut() = Some(SettingsCtx {
@@ -764,6 +1032,7 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
                 edit_brush,
                 secret_hidden: true,
                 sync_expanded,
+                active_tab,
                 focused_edit: 0,
                 status_msg: "Sẵn sàng. Kéo thanh trượt để xem thay đổi trực tiếp trên Widget.".to_string(),
                 status_tone: STATUS_INFO,
@@ -780,6 +1049,10 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
                 show_lunar: cfg.show_lunar,
                 day_font_size: cfg.day_font_size.clamp(10, 18),
                 day_font_weight: cfg.day_font_weight.clamp(300, 700),
+                auto_collapse_sec: match cfg.auto_collapse_sec {
+                    0 | 15 | 30 | 45 | 60 => cfg.auto_collapse_sec,
+                    _ => 45,
+                },
                 main_app_target: cfg.main_app_target.clone(),
                 sync_interval_min: cfg.sync_interval_min,
                 notify_enabled: cfg.notify_enabled,
@@ -791,6 +1064,20 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
                 ctrl_url,
                 ctrl_secret,
                 ctrl_main_app,
+                reminders,
+                rem_editing_id: None,
+                rem_cal_type: ReminderCalType::Solar,
+                rem_repeat: ReminderRepeat::None,
+                rem_before_min: 15,
+                rem_filter: 0,
+                rem_scroll_y: 0.0,
+                rem_max_scroll: 0.0,
+                rem_status_msg: rem_status,
+                rem_status_tone: STATUS_INFO,
+                ctrl_rem_title,
+                ctrl_rem_date,
+                ctrl_rem_time,
+                ctrl_rem_note,
                 hover: None,
                 tracking_leave: false,
                 dragging_win: false,
@@ -803,7 +1090,19 @@ pub fn open_settings_dialog(main_hwnd: HWND, cfg: &WidgetConfig) {
         });
 
         ShowWindow(hwnd, SW_SHOW);
-        refresh_edit_controls(hwnd, ctrl_bundle, ctrl_url, ctrl_secret, ctrl_main_app);
+        refresh_edit_controls(
+            hwnd,
+            &[
+                ctrl_bundle,
+                ctrl_url,
+                ctrl_secret,
+                ctrl_main_app,
+                ctrl_rem_title,
+                ctrl_rem_date,
+                ctrl_rem_time,
+                ctrl_rem_note,
+            ],
+        );
         SetForegroundWindow(hwnd);
     }
 }
@@ -1341,6 +1640,64 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     ctx.hits.push(HitRect { x: close_x, y: btn_y, w: btn_sz, h: btn_sz, id: HitId::CloseHeader });
     ctx.hits.push(HitRect { x: 0.0, y: 0.0, w: moon_x - 6.0, h: HDR_H, id: HitId::DragHeader });
 
+    // 1b. Segmented 2-Tab Bar: [Cài đặt] | [Nhắc việc (N)]
+    fill_rr(g, 0.0, TAB_BAR_Y * s, w as f32, TAB_BAR_H * s, 0.0, pal.hdr);
+    draw_line(g, 0.0, (TAB_BAR_Y + TAB_BAR_H) * s, w as f32, (TAB_BAR_Y + TAB_BAR_H) * s, pal.border_subtle, 1.0);
+    let tab_pad_x = 12.0;
+    let tab_gap = 6.0;
+    let tab_w = (CARD_W - tab_gap) * 0.5;
+    let tab_h = 24.0;
+    let tab_y = TAB_BAR_Y + 5.0;
+    let today_d = today_local_date();
+    let upcoming_cnt = ctx
+        .reminders
+        .iter()
+        .filter(|it| {
+            if let Some(d) = next_occurrence_date(it, today_d) {
+                !it.is_done_on(&format_iso(d))
+            } else {
+                false
+            }
+        })
+        .count();
+    let rem_tab_lbl = if upcoming_cnt > 0 {
+        format!("Nhắc việc ({})", upcoming_cnt)
+    } else {
+        "Nhắc việc".to_string()
+    };
+    draw_pill_choice(
+        g,
+        family,
+        pal,
+        s,
+        tab_pad_x,
+        tab_y,
+        tab_w,
+        tab_h,
+        "Cài đặt",
+        ctx.active_tab == 0,
+        ctx.hover == Some(HitId::TabSettings),
+    );
+    ctx.hits.push(HitRect { x: tab_pad_x, y: tab_y, w: tab_w, h: tab_h, id: HitId::TabSettings });
+    draw_pill_choice(
+        g,
+        family,
+        pal,
+        s,
+        tab_pad_x + tab_w + tab_gap,
+        tab_y,
+        tab_w,
+        tab_h,
+        &rem_tab_lbl,
+        ctx.active_tab == 1,
+        ctx.hover == Some(HitId::TabReminders),
+    );
+    ctx.hits.push(HitRect { x: tab_pad_x + tab_w + tab_gap, y: tab_y, w: tab_w, h: tab_h, id: HitId::TabReminders });
+
+    let mut preview_box_y_opt: Option<f32> = None;
+    if ctx.active_tab == 1 {
+        render_reminders_tab_body(ctx, g, family, pal, w, h, s);
+    } else {
     // 2. CARD 1: Đồng bộ Google Sheets (collapsible to save vertical space)
     let c1_h = if ctx.sync_expanded { C1_H } else { C1_H_COLLAPSED };
     let dy = if ctx.sync_expanded { 0.0 } else { -C1_COLLAPSE_DELTA };
@@ -1350,8 +1707,8 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     let sync_tog_w = if ctx.sync_expanded { 74.0 } else { 82.0 };
     let sync_tog_h = 20.0;
     let sync_tog_x = INNER_X + INNER_W - sync_tog_w;
-    let sync_tog_y = if ctx.sync_expanded { 63.0 } else { C1_Y + (C1_H_COLLAPSED - sync_tog_h) * 0.5 };
-    let title_y = if ctx.sync_expanded { 66.0 } else { C1_Y + (C1_H_COLLAPSED - 15.0) * 0.5 };
+    let sync_tog_y = if ctx.sync_expanded { C1_Y + 5.0 } else { C1_Y + (C1_H_COLLAPSED - sync_tog_h) * 0.5 };
+    let title_y = if ctx.sync_expanded { C1_Y + 8.0 } else { C1_Y + (C1_H_COLLAPSED - 15.0) * 0.5 };
     draw_txt(
         g,
         family,
@@ -1415,7 +1772,7 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     });
 
     if ctx.sync_expanded {
-        draw_txt(g, family, "Dán mã nhanh QLVB_SYNC_V1:... hoặc nhập URL & SYNC_SECRET bên dưới", INNER_X * s, 82.0 * s, INNER_W * s, 14.0 * s, 9.2 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+        draw_txt(g, family, "Dán mã nhanh QLVB_SYNC_V1:... hoặc nhập URL & SYNC_SECRET bên dưới", INNER_X * s, (C1_Y + 24.0) * s, INNER_W * s, 14.0 * s, 9.2 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
 
         let b_bdr = if ctx.focused_edit == ID_BUNDLE_EDIT { pal.accent } else { pal.border };
         fill_rr(g, INNER_X * s, BUNDLE_Y * s, INNER_W * s, BUNDLE_H * s, 7.0 * s, pal.input);
@@ -1515,7 +1872,7 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
 
     fill_rr(g, CARD_X * s, c2_y * s, CARD_W * s, C2_H * s, 10.0 * s, pal.card);
     stroke_rr(g, CARD_X * s, c2_y * s, CARD_W * s, C2_H * s, 10.0 * s, pal.border_subtle, 1.0);
-    draw_txt(g, family, "KÍNH MỜ, KÍCH THƯỚC & LỊCH VIỆT", INNER_X * s, (299.0 + dy) * s, INNER_W * s, 15.0 * s, 9.5 * s, true, pal.accent, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "KÍNH MỜ, KÍCH THƯỚC & LỊCH VIỆT", INNER_X * s, (c2_y + 9.0) * s, INNER_W * s, 15.0 * s, 9.5 * s, true, pal.accent, ALIGN_NEAR, ALIGN_CENTER, false);
 
     let lbl_w = 82.0;
     let seg_x = INNER_X + lbl_w;
@@ -1619,6 +1976,7 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     let c3_y = C3_Y + dy;
     let main_app_y = MAIN_APP_Y + dy;
     let row_int_y = ROW_INT_Y + dy;
+    let row_autohide_y = ROW_AUTOHIDE_Y + dy;
     let tog_notify_y = TOG_NOTIFY_Y + dy;
     let tog_auto_y = TOG_AUTO_Y + dy;
     let tog_lock_y = TOG_LOCK_Y + dy;
@@ -1626,7 +1984,7 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
 
     fill_rr(g, CARD_X * s, c3_y * s, CARD_W * s, C3_H * s, 10.0 * s, pal.card);
     stroke_rr(g, CARD_X * s, c3_y * s, CARD_W * s, C3_H * s, 10.0 * s, pal.border_subtle, 1.0);
-    draw_txt(g, family, "LIÊN KẾT QLVB PRO & HỆ THỐNG", INNER_X * s, (562.0 + dy) * s, INNER_W * s, 15.0 * s, 9.5 * s, true, pal.accent, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "LIÊN KẾT QLVB PRO & HỆ THỐNG", INNER_X * s, (c3_y + 8.0) * s, INNER_W * s, 15.0 * s, 9.5 * s, true, pal.accent, ALIGN_NEAR, ALIGN_CENTER, false);
 
     let main_app_box_w = INNER_W - BTN_PICK_APP_W - BTN_TEST_APP_W - 10.0;
     let ma_bdr = if ctx.focused_edit == ID_MAIN_APP_EDIT { pal.accent } else { pal.border };
@@ -1685,6 +2043,23 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         ctx.hits.push(HitRect { x: px, y: row_int_y, w: p6_w, h: 22.0, id });
     }
 
+    draw_txt(g, family, "Tự ẩn bảng", INNER_X * s, row_autohide_y * s, lbl_w * s, 22.0 * s, 10.0 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    let ah_idx: u8 = match ctx.auto_collapse_sec {
+        15 => 0,
+        30 => 1,
+        60 => 3,
+        0 => 4,
+        _ => 2,
+    };
+    let ah_gap = 4.0;
+    let ah_w = (seg_w - ah_gap * 4.0) / 5.0;
+    for (i, lbl) in ["15s", "30s", "45s", "60s", "Tắt"].iter().enumerate() {
+        let px = seg_x + i as f32 * (ah_w + ah_gap);
+        let id = HitId::AutoCollapseSec(i as u8);
+        draw_pill_choice(g, family, pal, s, px, row_autohide_y, ah_w, 22.0, lbl, ah_idx == i as u8, ctx.hover.as_ref() == Some(&id));
+        ctx.hits.push(HitRect { x: px, y: row_autohide_y, w: ah_w, h: 22.0, id });
+    }
+
     draw_toggle_row(g, family, pal, s, INNER_X, tog_notify_y, INNER_W, 18.0, "Thông báo cảnh báo Windows (khay hệ thống)", ctx.notify_enabled, ctx.hover == Some(HitId::ToggleNotify));
     ctx.hits.push(HitRect { x: INNER_X - 4.0, y: tog_notify_y, w: INNER_W + 8.0, h: 18.0, id: HitId::ToggleNotify });
 
@@ -1721,6 +2096,8 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
 
     draw_button(g, family, pal, s, close_btn_x, footer_y, close_btn_w, FOOTER_BTN_H, "Đóng", true, ctx.hover == Some(HitId::CloseFooter), 10.2);
     ctx.hits.push(HitRect { x: close_btn_x, y: footer_y, w: close_btn_w, h: FOOTER_BTN_H, id: HitId::CloseFooter });
+    preview_box_y_opt = Some(preview_box_y);
+    }
 
     stroke_rr(g, 0.5, 0.5, w as f32 - 1.0, h as f32 - 1.0, 0.0, pal.border_subtle, 1.0);
 
@@ -1754,39 +2131,41 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
         std::ptr::copy_nonoverlapping(ctx.canvas_bgra.as_ptr(), dib_bits as *mut u8, total);
         let old = SelectObject(mem_dc, hbmp as _);
 
-        // Paint live ClearType sample calendar day numerals using EXACT user size & weight
-        let face = to_wide_z("Segoe UI");
-        let p_px = -(ctx.day_font_size.clamp(10, 18) as f32 * s).round().max(10.0) as i32;
-        let p_font = CreateFontW(p_px, 0, 0, 0, ctx.day_font_weight.clamp(300, 700) as i32, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
-        let old_f = SelectObject(mem_dc, p_font as _);
-        SetBkMode(mem_dc, 1); // TRANSPARENT
-        let base_x = ((INNER_X + 230.0) * s).round() as i32;
-        let box_top = (preview_box_y * s).round() as i32;
-        let box_h = (PREVIEW_BOX_H * s).round() as i32;
-        let samples: [(&str, COLORREF); 4] = [
-            ("1", pal.input_text_gdi),
-            ("15", pal.input_text_gdi),
-            ("25", rgb(56, 189, 248)),
-            ("30", if ctx.ui_dark { rgb(248, 113, 113) } else { rgb(220, 38, 38) }),
-        ];
-        let mut sx = base_x;
-        let clip = RECT {
-            left: (INNER_X * s).round() as i32,
-            top: box_top,
-            right: ((INNER_X + INNER_W - 8.0) * s).round() as i32,
-            bottom: box_top + box_h,
-        };
-        for (txt, col) in samples {
-            let wt = to_wide(txt);
-            let mut sz = SIZE { cx: 0, cy: 0 };
-            GetTextExtentPoint32W(mem_dc, wt.as_ptr(), wt.len() as i32, &mut sz);
-            let ty = box_top + (box_h - sz.cy) / 2;
-            SetTextColor(mem_dc, col);
-            ExtTextOutW(mem_dc, sx, ty, 0x0004, &clip, wt.as_ptr(), wt.len() as u32, null());
-            sx += sz.cx + (18.0 * s).round() as i32;
+        if let Some(preview_box_y) = preview_box_y_opt {
+            // Paint live ClearType sample calendar day numerals using EXACT user size & weight
+            let face = to_wide_z("Segoe UI");
+            let p_px = -(ctx.day_font_size.clamp(10, 18) as f32 * s).round().max(10.0) as i32;
+            let p_font = CreateFontW(p_px, 0, 0, 0, ctx.day_font_weight.clamp(300, 700) as i32, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
+            let old_f = SelectObject(mem_dc, p_font as _);
+            SetBkMode(mem_dc, 1); // TRANSPARENT
+            let base_x = ((INNER_X + 230.0) * s).round() as i32;
+            let box_top = (preview_box_y * s).round() as i32;
+            let box_h = (PREVIEW_BOX_H * s).round() as i32;
+            let samples: [(&str, COLORREF); 4] = [
+                ("1", pal.input_text_gdi),
+                ("15", pal.input_text_gdi),
+                ("25", rgb(56, 189, 248)),
+                ("30", if ctx.ui_dark { rgb(248, 113, 113) } else { rgb(220, 38, 38) }),
+            ];
+            let mut sx = base_x;
+            let clip = RECT {
+                left: (INNER_X * s).round() as i32,
+                top: box_top,
+                right: ((INNER_X + INNER_W - 8.0) * s).round() as i32,
+                bottom: box_top + box_h,
+            };
+            for (txt, col) in samples {
+                let wt = to_wide(txt);
+                let mut sz = SIZE { cx: 0, cy: 0 };
+                GetTextExtentPoint32W(mem_dc, wt.as_ptr(), wt.len() as i32, &mut sz);
+                let ty = box_top + (box_h - sz.cy) / 2;
+                SetTextColor(mem_dc, col);
+                ExtTextOutW(mem_dc, sx, ty, 0x0004, &clip, wt.as_ptr(), wt.len() as u32, null());
+                sx += sz.cx + (18.0 * s).round() as i32;
+            }
+            SelectObject(mem_dc, old_f);
+            DeleteObject(p_font as _);
         }
-        SelectObject(mem_dc, old_f);
-        DeleteObject(p_font as _);
 
         BitBlt(paint_hdc, 0, 0, w, h, mem_dc, 0, 0, SRCCOPY);
         SelectObject(mem_dc, old);
@@ -1794,6 +2173,383 @@ unsafe fn render_settings_window(ctx: &mut SettingsCtx, paint_hdc: HDC) {
     }
     DeleteDC(mem_dc);
     ReleaseDC(null_mut(), screen_dc);
+}
+
+unsafe fn render_reminders_tab_body(
+    ctx: &mut SettingsCtx,
+    g: *mut GpGraphics,
+    family: *mut GpFontFamily,
+    pal: &SettingsPalette,
+    _w: i32,
+    _h: i32,
+    s: f32,
+) {
+    let violet = if ctx.ui_dark {
+        argb(255, 167, 139, 250) // #A78BFA
+    } else {
+        argb(255, 109, 40, 217) // #6D28D9
+    };
+    let violet_soft = if ctx.ui_dark {
+        argb(46, 167, 139, 250)
+    } else {
+        argb(28, 124, 58, 237)
+    };
+    let violet_bdr = if ctx.ui_dark {
+        argb(150, 167, 139, 250)
+    } else {
+        argb(130, 109, 40, 217)
+    };
+
+    // Card A: Add / Edit form
+    fill_rr(g, CARD_X * s, REM_FORM_Y * s, CARD_W * s, REM_FORM_H * s, 10.0 * s, pal.card);
+    stroke_rr(g, CARD_X * s, REM_FORM_Y * s, CARD_W * s, REM_FORM_H * s, 10.0 * s, pal.border_subtle, 1.0);
+    let form_title = if ctx.rem_editing_id.is_some() {
+        "ĐANG SỬA NHẮC VIỆC CÁ NHÂN"
+    } else {
+        "THÊM NHẮC VIỆC CÁ NHÂN"
+    };
+    draw_txt(g, family, form_title, INNER_X * s, (REM_FORM_Y + 7.0) * s, 260.0 * s, 15.0 * s, 9.5 * s, true, violet, ALIGN_NEAR, ALIGN_CENTER, false);
+    draw_txt(g, family, "Lưu riêng trên máy · reminders.json", (INNER_X + 240.0) * s, (REM_FORM_Y + 7.0) * s, (INNER_W - 240.0) * s, 15.0 * s, 8.8 * s, false, pal.text_muted, ALIGN_FAR, ALIGN_CENTER, false);
+
+    // Row 1: Title
+    draw_txt(g, family, "Nội dung", INNER_X * s, REM_TITLE_Y * s, 72.0 * s, REM_TITLE_H * s, 9.8 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    let t_bdr = if ctx.focused_edit == ID_REM_TITLE_EDIT { pal.accent } else { pal.border };
+    fill_rr(g, (INNER_X + 74.0) * s, REM_TITLE_Y * s, (INNER_W - 74.0) * s, REM_TITLE_H * s, 7.0 * s, pal.input);
+    stroke_rr(g, (INNER_X + 74.0) * s, REM_TITLE_Y * s, (INNER_W - 74.0) * s, REM_TITLE_H * s, 7.0 * s, t_bdr, if ctx.focused_edit == ID_REM_TITLE_EDIT { 1.4 } else { 1.0 });
+
+    // Row 2: Date | Time | Solar/Lunar pills
+    draw_txt(g, family, "Ngày", INNER_X * s, REM_DATE_ROW_Y * s, 36.0 * s, 24.0 * s, 9.8 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    let d_bdr = if ctx.focused_edit == ID_REM_DATE_EDIT { pal.accent } else { pal.border };
+    fill_rr(g, (INNER_X + 38.0) * s, REM_DATE_ROW_Y * s, REM_DATE_W * s, 24.0 * s, 7.0 * s, pal.input);
+    stroke_rr(g, (INNER_X + 38.0) * s, REM_DATE_ROW_Y * s, REM_DATE_W * s, 24.0 * s, 7.0 * s, d_bdr, if ctx.focused_edit == ID_REM_DATE_EDIT { 1.4 } else { 1.0 });
+
+    draw_txt(g, family, "Giờ", (REM_TIME_X - 28.0) * s, REM_DATE_ROW_Y * s, 26.0 * s, 24.0 * s, 9.8 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    let tm_bdr = if ctx.focused_edit == ID_REM_TIME_EDIT { pal.accent } else { pal.border };
+    fill_rr(g, REM_TIME_X * s, REM_DATE_ROW_Y * s, REM_TIME_W * s, 24.0 * s, 7.0 * s, pal.input);
+    stroke_rr(g, REM_TIME_X * s, REM_DATE_ROW_Y * s, REM_TIME_W * s, 24.0 * s, 7.0 * s, tm_bdr, if ctx.focused_edit == ID_REM_TIME_EDIT { 1.4 } else { 1.0 });
+
+    let cal_gap = 4.0;
+    let cal_pw = (REM_CAL_W - cal_gap) * 0.5;
+    for (i, lbl) in ["Dương", "Âm"].iter().enumerate() {
+        let px = REM_CAL_X + i as f32 * (cal_pw + cal_gap);
+        let id = HitId::RemCalType(i as u8);
+        let active = (i == 0 && ctx.rem_cal_type == ReminderCalType::Solar)
+            || (i == 1 && ctx.rem_cal_type == ReminderCalType::Lunar);
+        draw_pill_choice(g, family, pal, s, px, REM_DATE_ROW_Y + 1.0, cal_pw, 22.0, lbl, active, ctx.hover.as_ref() == Some(&id));
+        ctx.hits.push(HitRect { x: px, y: REM_DATE_ROW_Y + 1.0, w: cal_pw, h: 22.0, id });
+    }
+
+    // Row 3: Repeat
+    let lbl_w = 74.0;
+    let seg_x = INNER_X + lbl_w;
+    let seg_w = INNER_W - lbl_w;
+    draw_txt(g, family, "Lặp lại", INNER_X * s, REM_REPEAT_Y * s, lbl_w * s, 22.0 * s, 9.8 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    let r_gap = 5.0;
+    let r_pw = (seg_w - r_gap * 2.0) / 3.0;
+    let rep_idx: u8 = match ctx.rem_repeat {
+        ReminderRepeat::None => 0,
+        ReminderRepeat::Monthly => 1,
+        ReminderRepeat::Yearly => 2,
+    };
+    for (i, lbl) in ["1 lần", "Hằng tháng", "Hằng năm"].iter().enumerate() {
+        let px = seg_x + i as f32 * (r_pw + r_gap);
+        let id = HitId::RemRepeat(i as u8);
+        draw_pill_choice(g, family, pal, s, px, REM_REPEAT_Y, r_pw, 22.0, lbl, rep_idx == i as u8, ctx.hover.as_ref() == Some(&id));
+        ctx.hits.push(HitRect { x: px, y: REM_REPEAT_Y, w: r_pw, h: 22.0, id });
+    }
+
+    // Row 4: Remind before
+    draw_txt(g, family, "Nhắc trước", INNER_X * s, REM_BEFORE_Y * s, lbl_w * s, 22.0 * s, 9.8 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    let b_gap = 4.0;
+    let b_pw = (seg_w - b_gap * 3.0) / 4.0;
+    let bef_idx: u8 = match ctx.rem_before_min {
+        15 => 1,
+        30 => 2,
+        60 => 3,
+        _ => 0,
+    };
+    for (i, lbl) in ["Đúng giờ", "15p", "30p", "1 giờ"].iter().enumerate() {
+        let px = seg_x + i as f32 * (b_pw + b_gap);
+        let id = HitId::RemBefore(i as u8);
+        draw_pill_choice(g, family, pal, s, px, REM_BEFORE_Y, b_pw, 22.0, lbl, bef_idx == i as u8, ctx.hover.as_ref() == Some(&id));
+        ctx.hits.push(HitRect { x: px, y: REM_BEFORE_Y, w: b_pw, h: 22.0, id });
+    }
+
+    // Row 5: Note
+    draw_txt(g, family, "Ghi chú", INNER_X * s, REM_NOTE_Y * s, 72.0 * s, REM_NOTE_H * s, 9.8 * s, false, pal.text_sec, ALIGN_NEAR, ALIGN_CENTER, false);
+    let n_bdr = if ctx.focused_edit == ID_REM_NOTE_EDIT { pal.accent } else { pal.border };
+    fill_rr(g, (INNER_X + 74.0) * s, REM_NOTE_Y * s, (INNER_W - 74.0) * s, REM_NOTE_H * s, 7.0 * s, pal.input);
+    stroke_rr(g, (INNER_X + 74.0) * s, REM_NOTE_Y * s, (INNER_W - 74.0) * s, REM_NOTE_H * s, 7.0 * s, n_bdr, if ctx.focused_edit == ID_REM_NOTE_EDIT { 1.4 } else { 1.0 });
+
+    // Row 6: Save / Cancel buttons
+    let is_editing = ctx.rem_editing_id.is_some();
+    let save_lbl = if is_editing { "Lưu thay đổi" } else { "+ Thêm nhắc việc" };
+    let cancel_w = if is_editing { 78.0 } else { 0.0 };
+    let save_w = if is_editing { INNER_W - cancel_w - 6.0 } else { INNER_W };
+    draw_button(g, family, pal, s, INNER_X, REM_BTN_Y, save_w, REM_BTN_H, save_lbl, true, ctx.hover == Some(HitId::RemSave), 10.2);
+    ctx.hits.push(HitRect { x: INNER_X, y: REM_BTN_Y, w: save_w, h: REM_BTN_H, id: HitId::RemSave });
+    if is_editing {
+        let cx = INNER_X + save_w + 6.0;
+        draw_button(g, family, pal, s, cx, REM_BTN_Y, cancel_w, REM_BTN_H, "Hủy sửa", false, ctx.hover == Some(HitId::RemCancelEdit), 9.8);
+        ctx.hits.push(HitRect { x: cx, y: REM_BTN_Y, w: cancel_w, h: REM_BTN_H, id: HitId::RemCancelEdit });
+    }
+
+    let st_col = match ctx.rem_status_tone {
+        STATUS_SUCCESS => pal.success,
+        STATUS_ERROR => pal.error,
+        _ => pal.text_muted,
+    };
+    draw_txt(g, family, &ctx.rem_status_msg, INNER_X * s, REM_STATUS_Y * s, INNER_W * s, REM_STATUS_H * s, 9.0 * s, ctx.rem_status_tone != STATUS_INFO, st_col, ALIGN_NEAR, ALIGN_CENTER, true);
+
+    // Card B: List of reminders
+    fill_rr(g, CARD_X * s, REM_LIST_Y * s, CARD_W * s, REM_LIST_H * s, 10.0 * s, pal.card);
+    stroke_rr(g, CARD_X * s, REM_LIST_Y * s, CARD_W * s, REM_LIST_H * s, 10.0 * s, pal.border_subtle, 1.0);
+    draw_txt(g, family, "DANH SÁCH NHẮC VIỆC", INNER_X * s, (REM_LIST_Y + 9.0) * s, 160.0 * s, 16.0 * s, 9.5 * s, true, violet, ALIGN_NEAR, ALIGN_CENTER, false);
+
+    let f_w = 62.0;
+    let f_gap = 4.0;
+    let f_start_x = INNER_X + INNER_W - (f_w * 3.0 + f_gap * 2.0);
+    for (i, lbl) in ["Sắp tới", "Tất cả", "Đã xong"].iter().enumerate() {
+        let px = f_start_x + i as f32 * (f_w + f_gap);
+        let id = HitId::RemFilter(i as u8);
+        draw_pill_choice(g, family, pal, s, px, REM_LIST_Y + 6.0, f_w, 20.0, lbl, ctx.rem_filter == i as u8, ctx.hover.as_ref() == Some(&id));
+        ctx.hits.push(HitRect { x: px, y: REM_LIST_Y + 6.0, w: f_w, h: 20.0, id });
+    }
+
+    let today = today_local_date();
+    let mut rows: Vec<(usize, Option<chrono::NaiveDate>, bool)> = Vec::new();
+    for (i, it) in ctx.reminders.iter().enumerate() {
+        let next_d = next_occurrence_date(it, today);
+        let is_done = if it.repeat == ReminderRepeat::None {
+            !it.completed_dates.is_empty()
+        } else if let Some(nd) = next_d {
+            it.is_done_on(&format_iso(nd))
+        } else {
+            false
+        };
+        let keep = match ctx.rem_filter {
+            0 => !is_done && next_d.is_some(),
+            2 => is_done || !it.completed_dates.is_empty(),
+            _ => true,
+        };
+        if keep {
+            rows.push((i, next_d, is_done));
+        }
+    }
+    rows.sort_by(|a, b| {
+        let ka = a.1.map(|d| d.to_string()).unwrap_or_else(|| "9999-99-99".to_string());
+        let kb = b.1.map(|d| d.to_string()).unwrap_or_else(|| "9999-99-99".to_string());
+        a.2.cmp(&b.2)
+            .then_with(|| ka.cmp(&kb))
+            .then_with(|| ctx.reminders[a.0].time_hhmm.cmp(&ctx.reminders[b.0].time_hhmm))
+    });
+
+    if rows.is_empty() {
+        ctx.rem_max_scroll = 0.0;
+        ctx.rem_scroll_y = 0.0;
+        stroke_rr(g, INNER_X * s, REM_LIST_BODY_Y * s, INNER_W * s, REM_LIST_BODY_H * s, 8.0 * s, pal.border_subtle, 1.0);
+        let empty_msg = match ctx.rem_filter {
+            0 => "Chưa có nhắc việc sắp tới",
+            2 => "Chưa có nhắc việc đã xong",
+            _ => "Danh sách nhắc việc trống",
+        };
+        draw_txt(g, family, empty_msg, INNER_X * s, (REM_LIST_BODY_Y + 86.0) * s, INNER_W * s, 20.0 * s, 11.0 * s, true, pal.text_sec, ALIGN_CENTER, ALIGN_CENTER, false);
+        draw_txt(g, family, "Nhập nội dung & ngày ở khung phía trên rồi bấm “+ Thêm nhắc việc”.", INNER_X * s, (REM_LIST_BODY_Y + 108.0) * s, INNER_W * s, 30.0 * s, 9.4 * s, false, pal.text_muted, ALIGN_CENTER, ALIGN_CENTER, false);
+    } else {
+        let row_h = 46.0;
+        let row_gap = 5.0;
+        let total_h = rows.len() as f32 * (row_h + row_gap) - row_gap;
+        let max_scroll = (total_h - REM_LIST_BODY_H).max(0.0);
+        ctx.rem_max_scroll = max_scroll;
+        let scroll = ctx.rem_scroll_y.clamp(0.0, max_scroll);
+        ctx.rem_scroll_y = scroll;
+
+        let list_w = if max_scroll > 0.0 { INNER_W - 8.0 } else { INNER_W };
+        let mut ry = REM_LIST_BODY_Y - scroll;
+        for (idx, next_d, is_done) in rows {
+            if ry + row_h < REM_LIST_BODY_Y || ry > REM_LIST_BODY_Y + REM_LIST_BODY_H {
+                ry += row_h + row_gap;
+                continue;
+            }
+            let it = &ctx.reminders[idx];
+            let visible_top = ry.max(REM_LIST_BODY_Y);
+            let visible_bot = (ry + row_h).min(REM_LIST_BODY_Y + REM_LIST_BODY_H);
+            if visible_bot - visible_top < 14.0 {
+                ry += row_h + row_gap;
+                continue;
+            }
+            let full_vis = ry >= REM_LIST_BODY_Y && ry + row_h <= REM_LIST_BODY_Y + REM_LIST_BODY_H;
+            let row_bg = if ctx.rem_editing_id.as_deref() == Some(it.id.as_str()) {
+                violet_soft
+            } else {
+                pal.input
+            };
+            let row_bdr = if ctx.rem_editing_id.as_deref() == Some(it.id.as_str()) {
+                violet_bdr
+            } else {
+                pal.border_subtle
+            };
+            if full_vis {
+                fill_rr(g, INNER_X * s, ry * s, list_w * s, row_h * s, 7.0 * s, row_bg);
+                stroke_rr(g, INNER_X * s, ry * s, list_w * s, row_h * s, 7.0 * s, row_bdr, 1.0);
+            } else {
+                fill_rr(g, INNER_X * s, visible_top * s, list_w * s, (visible_bot - visible_top) * s, 5.0 * s, row_bg);
+            }
+
+            if full_vis {
+                // Done checkbox button
+                let chk_sz = 20.0;
+                let chk_x = INNER_X + 8.0;
+                let chk_y = ry + (row_h - chk_sz) * 0.5;
+                let chk_id = HitId::RemToggleDone(it.id.clone());
+                let chk_hov = ctx.hover.as_ref() == Some(&chk_id);
+                fill_rr(
+                    g,
+                    chk_x * s,
+                    chk_y * s,
+                    chk_sz * s,
+                    chk_sz * s,
+                    6.0 * s,
+                    if is_done {
+                        pal.success
+                    } else if chk_hov {
+                        violet_soft
+                    } else {
+                        pal.card
+                    },
+                );
+                stroke_rr(
+                    g,
+                    chk_x * s,
+                    chk_y * s,
+                    chk_sz * s,
+                    chk_sz * s,
+                    6.0 * s,
+                    if is_done {
+                        pal.success
+                    } else if chk_hov {
+                        violet
+                    } else {
+                        pal.border
+                    },
+                    1.1,
+                );
+                if is_done {
+                    draw_txt(g, family, "✓", chk_x * s, (chk_y - 0.5) * s, chk_sz * s, chk_sz * s, 11.5 * s, true, argb(255, 255, 255, 255), ALIGN_CENTER, ALIGN_CENTER, false);
+                }
+                ctx.hits.push(HitRect { x: chk_x - 2.0, y: chk_y - 2.0, w: chk_sz + 4.0, h: chk_sz + 4.0, id: chk_id });
+
+                // Right action buttons: [Sửa] [Xóa]
+                let del_w = 38.0;
+                let edit_w = 38.0;
+                let btn_h = 20.0;
+                let del_x = INNER_X + list_w - 8.0 - del_w;
+                let edit_x = del_x - 4.0 - edit_w;
+                let act_y = ry + (row_h - btn_h) * 0.5;
+                let edit_id = HitId::RemEdit(it.id.clone());
+                let del_id = HitId::RemDelete(it.id.clone());
+                draw_button(g, family, pal, s, edit_x, act_y, edit_w, btn_h, "Sửa", false, ctx.hover.as_ref() == Some(&edit_id), 9.0);
+                ctx.hits.push(HitRect { x: edit_x, y: act_y, w: edit_w, h: btn_h, id: edit_id });
+                draw_button(g, family, pal, s, del_x, act_y, del_w, btn_h, "Xóa", false, ctx.hover.as_ref() == Some(&del_id), 9.0);
+                ctx.hits.push(HitRect { x: del_x, y: act_y, w: del_w, h: btn_h, id: del_id });
+
+                // Title & subtitle
+                let tx = chk_x + chk_sz + 9.0;
+                let tw = (edit_x - tx - 6.0).max(60.0);
+                let title_disp = if is_done {
+                    format!("{} (Đã xong)", it.title)
+                } else {
+                    it.title.clone()
+                };
+                draw_txt(
+                    g,
+                    family,
+                    &title_disp,
+                    tx * s,
+                    (ry + 6.0) * s,
+                    tw * s,
+                    16.0 * s,
+                    10.2 * s,
+                    true,
+                    if is_done { pal.text_muted } else { pal.text },
+                    ALIGN_NEAR,
+                    ALIGN_CENTER,
+                    true,
+                );
+                let mut meta_parts = vec![it.short_date_label()];
+                if let Some(ref t) = it.time_hhmm {
+                    meta_parts.push(t.clone());
+                }
+                if it.repeat != ReminderRepeat::None {
+                    meta_parts.push(it.repeat_label().to_string());
+                }
+                if it.remind_before_min > 0 && it.time_hhmm.is_some() {
+                    meta_parts.push(format!("Nhắc trước {}p", it.remind_before_min));
+                }
+                if let Some(nd) = next_d {
+                    let diff = (nd - today).num_days();
+                    let rel = if diff == 0 {
+                        "Hôm nay".to_string()
+                    } else if diff == 1 {
+                        "Ngày mai".to_string()
+                    } else {
+                        format!("Còn {} ngày", diff)
+                    };
+                    meta_parts.push(rel);
+                }
+                let meta_col = if it.cal_type == ReminderCalType::Lunar && !is_done {
+                    violet
+                } else {
+                    pal.text_muted
+                };
+                draw_txt(
+                    g,
+                    family,
+                    &meta_parts.join(" · "),
+                    tx * s,
+                    (ry + 23.0) * s,
+                    tw * s,
+                    15.0 * s,
+                    8.9 * s,
+                    false,
+                    meta_col,
+                    ALIGN_NEAR,
+                    ALIGN_CENTER,
+                    true,
+                );
+            }
+            ry += row_h + row_gap;
+        }
+
+        if max_scroll > 0.0 {
+            let sb_x = INNER_X + INNER_W - 4.0;
+            fill_rr(g, sb_x * s, REM_LIST_BODY_Y * s, 3.5 * s, REM_LIST_BODY_H * s, 1.8 * s, pal.track);
+            let thumb_h = (REM_LIST_BODY_H * (REM_LIST_BODY_H / total_h)).max(24.0);
+            let thumb_y = REM_LIST_BODY_Y + (REM_LIST_BODY_H - thumb_h) * (scroll / max_scroll);
+            fill_rr(g, sb_x * s, thumb_y * s, 3.5 * s, thumb_h * s, 1.8 * s, violet);
+        }
+    }
+
+    // Footer
+    let close_btn_w = 68.0;
+    let close_btn_x = WIN_W - 14.0 - close_btn_w;
+    draw_txt(
+        g,
+        family,
+        "Tự nhắc qua khay Windows khi bật thông báo.",
+        16.0 * s,
+        REM_FOOTER_Y * s,
+        (close_btn_x - 24.0) * s,
+        FOOTER_BTN_H * s,
+        9.4 * s,
+        false,
+        pal.text_muted,
+        ALIGN_NEAR,
+        ALIGN_CENTER,
+        false,
+    );
+    draw_button(g, family, pal, s, close_btn_x, REM_FOOTER_Y, close_btn_w, FOOTER_BTN_H, "Đóng", true, ctx.hover == Some(HitId::CloseFooter), 10.2);
+    ctx.hits.push(HitRect { x: close_btn_x, y: REM_FOOTER_Y, w: close_btn_w, h: FOOTER_BTN_H, id: HitId::CloseFooter });
 }
 
 fn slider_value_in_range(logical_x: f32, start_x: f32, width: f32, min_val: u32, max_val: u32) -> u32 {
@@ -1864,16 +2620,22 @@ unsafe fn set_ui_theme_mode(hwnd: HWND, ui_dark: bool, sync_widget_theme: bool) 
             ui_changed,
             widget_changed,
             c.main_hwnd,
-            c.ctrl_bundle,
-            c.ctrl_url,
-            c.ctrl_secret,
-            c.ctrl_main_app,
+            [
+                c.ctrl_bundle,
+                c.ctrl_url,
+                c.ctrl_secret,
+                c.ctrl_main_app,
+                c.ctrl_rem_title,
+                c.ctrl_rem_date,
+                c.ctrl_rem_time,
+                c.ctrl_rem_note,
+            ],
         ))
     });
-    if let Some((ui_changed, widget_changed, mh, cb, cu, cs, cm)) = info {
+    if let Some((ui_changed, widget_changed, mh, edits)) = info {
         if ui_changed {
             apply_dwm_frame(hwnd, ui_dark);
-            refresh_edit_controls(hwnd, cb, cu, cs, cm);
+            refresh_edit_controls(hwnd, &edits);
         }
         if widget_changed {
             PostMessageW(mh, WM_APP_SETTINGS_VISUAL, 0, 0);
@@ -2124,6 +2886,45 @@ unsafe extern "system" fn settings_wndproc(
                     });
                     SetCapture(hwnd);
                 }
+                HitId::TabSettings => {
+                    let changed = SETTINGS_CTX.with(|cell| {
+                        let Ok(mut g) = cell.try_borrow_mut() else {
+                            return false;
+                        };
+                        let Some(ref mut c) = *g else {
+                            return false;
+                        };
+                        if c.active_tab == 0 {
+                            return false;
+                        }
+                        c.active_tab = 0;
+                        c.focused_edit = 0;
+                        true
+                    });
+                    if changed {
+                        sync_settings_layout(hwnd);
+                    }
+                }
+                HitId::TabReminders => {
+                    let changed = SETTINGS_CTX.with(|cell| {
+                        let Ok(mut g) = cell.try_borrow_mut() else {
+                            return false;
+                        };
+                        let Some(ref mut c) = *g else {
+                            return false;
+                        };
+                        if c.active_tab == 1 {
+                            return false;
+                        }
+                        c.active_tab = 1;
+                        c.focused_edit = 0;
+                        c.reminders = load_reminders();
+                        true
+                    });
+                    if changed {
+                        sync_settings_layout(hwnd);
+                    }
+                }
                 HitId::ThemeMoon => {
                     set_ui_theme_mode(hwnd, true, true);
                 }
@@ -2135,11 +2936,13 @@ unsafe extern "system" fn settings_wndproc(
                     DestroyWindow(hwnd);
                 }
                 HitId::ToggleSyncSection => {
-                    let next_layout = SETTINGS_CTX.with(|cell| {
+                    let changed = SETTINGS_CTX.with(|cell| {
                         let Ok(mut guard) = cell.try_borrow_mut() else {
-                            return None;
+                            return false;
                         };
-                        let c = guard.as_mut()?;
+                        let Some(ref mut c) = *guard else {
+                            return false;
+                        };
                         c.sync_expanded = !c.sync_expanded;
                         if !c.sync_expanded
                             && matches!(
@@ -2149,52 +2952,10 @@ unsafe extern "system" fn settings_wndproc(
                         {
                             c.focused_edit = 0;
                         }
-                        let dy = if c.sync_expanded { 0.0 } else { -C1_COLLAPSE_DELTA };
-                        let new_h = ((WIN_H + dy) * c.scale).round() as u32;
-                        c.height = new_h;
-                        c.canvas_bgra.resize((c.width * new_h * 4) as usize, 0);
-                        Some((
-                            c.sync_expanded,
-                            c.scale,
-                            c.width,
-                            new_h,
-                            dy,
-                            c.ctrl_bundle,
-                            c.ctrl_url,
-                            c.ctrl_secret,
-                            c.ctrl_main_app,
-                        ))
+                        true
                     });
-                    if let Some((expanded, scale, w, h, dy, cb, cu, cs, cm)) = next_layout {
-                        let sw = if expanded { SW_SHOW } else { SW_HIDE };
-                        ShowWindow(cb, sw);
-                        ShowWindow(cu, sw);
-                        ShowWindow(cs, sw);
-                        let pad_in = 8.0;
-                        SetWindowPos(
-                            cm,
-                            null_mut(),
-                            sp(INNER_X + pad_in, scale),
-                            sp(MAIN_APP_Y + dy + 4.0, scale),
-                            0,
-                            0,
-                            SWP_NOSIZE | SWP_NOZORDER,
-                        );
-                        SetWindowPos(
-                            hwnd,
-                            null_mut(),
-                            0,
-                            0,
-                            w as i32,
-                            h as i32,
-                            SWP_NOMOVE | SWP_NOZORDER,
-                        );
-                        InvalidateRect(hwnd, null(), 0);
-                        if expanded {
-                            refresh_edit_controls(hwnd, cb, cu, cs, cm);
-                        } else {
-                            InvalidateRect(cm, null(), 1);
-                        }
+                    if changed {
+                        sync_settings_layout(hwnd);
                     }
                 }
                 HitId::ApplyBundle => {
@@ -2222,7 +2983,7 @@ unsafe extern "system" fn settings_wndproc(
                                 set_text(cu, &decoded.web_app_url);
                                 set_text(cs, &decoded.secret);
                                 set_text(cb, "");
-                                refresh_edit_controls(hwnd, cb, cu, cs, cm);
+                                refresh_edit_controls(hwnd, &[cb, cu, cs, cm]);
                                 PostMessageW(mh, WM_APP_SETTINGS_SYNC, 0, 0);
                             }
                         }
@@ -2454,6 +3215,27 @@ unsafe extern "system" fn settings_wndproc(
                         InvalidateRect(hwnd, null(), 0);
                     }
                 }
+                HitId::AutoCollapseSec(idx) => {
+                    let secs: u32 = match idx {
+                        0 => 15,
+                        1 => 30,
+                        3 => 60,
+                        4 => 0,
+                        _ => 45,
+                    };
+                    let mh = SETTINGS_CTX.with(|cell| {
+                        let Ok(mut g) = cell.try_borrow_mut() else {
+                            return None;
+                        };
+                        let c = g.as_mut()?;
+                        c.auto_collapse_sec = secs;
+                        Some(c.main_hwnd)
+                    });
+                    if let Some(mh) = mh {
+                        PostMessageW(mh, WM_APP_SETTINGS_VISUAL, 0, 0);
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                }
                 HitId::ToggleNotify => {
                     let mh = SETTINGS_CTX.with(|cell| {
                         let Ok(mut g) = cell.try_borrow_mut() else {
@@ -2521,6 +3303,300 @@ unsafe extern "system" fn settings_wndproc(
                         update_status_inline("Đã đưa lịch về góc phải phía trên màn hình.", STATUS_SUCCESS);
                     }
                 }
+                HitId::RemCalType(idx) => {
+                    SETTINGS_CTX.with(|cell| {
+                        if let Ok(mut g) = cell.try_borrow_mut() {
+                            if let Some(ref mut c) = *g {
+                                c.rem_cal_type = if idx == 1 {
+                                    ReminderCalType::Lunar
+                                } else {
+                                    ReminderCalType::Solar
+                                };
+                            }
+                        }
+                    });
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                HitId::RemRepeat(idx) => {
+                    SETTINGS_CTX.with(|cell| {
+                        if let Ok(mut g) = cell.try_borrow_mut() {
+                            if let Some(ref mut c) = *g {
+                                c.rem_repeat = match idx {
+                                    1 => ReminderRepeat::Monthly,
+                                    2 => ReminderRepeat::Yearly,
+                                    _ => ReminderRepeat::None,
+                                };
+                            }
+                        }
+                    });
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                HitId::RemBefore(idx) => {
+                    SETTINGS_CTX.with(|cell| {
+                        if let Ok(mut g) = cell.try_borrow_mut() {
+                            if let Some(ref mut c) = *g {
+                                c.rem_before_min = match idx {
+                                    1 => 15,
+                                    2 => 30,
+                                    3 => 60,
+                                    _ => 0,
+                                };
+                            }
+                        }
+                    });
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                HitId::RemFilter(idx) => {
+                    SETTINGS_CTX.with(|cell| {
+                        if let Ok(mut g) = cell.try_borrow_mut() {
+                            if let Some(ref mut c) = *g {
+                                c.rem_filter = idx.min(2);
+                                c.rem_scroll_y = 0.0;
+                            }
+                        }
+                    });
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                HitId::RemCancelEdit => {
+                    let ctrls = SETTINGS_CTX.with(|cell| {
+                        let Ok(mut g) = cell.try_borrow_mut() else {
+                            return None;
+                        };
+                        let c = g.as_mut()?;
+                        c.rem_editing_id = None;
+                        c.rem_status_msg = "Đã hủy sửa.".to_string();
+                        c.rem_status_tone = STATUS_INFO;
+                        Some((c.ctrl_rem_title, c.ctrl_rem_time, c.ctrl_rem_note))
+                    });
+                    if let Some((ct, ctm, cn)) = ctrls {
+                        set_text(ct, "");
+                        set_text(ctm, "");
+                        set_text(cn, "");
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                }
+                HitId::RemSave => {
+                    let snapshot = SETTINGS_CTX.with(|cell| {
+                        cell.try_borrow().ok().and_then(|g| {
+                            g.as_ref().map(|c| {
+                                (
+                                    c.main_hwnd,
+                                    c.rem_editing_id.clone(),
+                                    c.rem_cal_type,
+                                    c.rem_repeat,
+                                    c.rem_before_min,
+                                    c.ctrl_rem_title,
+                                    c.ctrl_rem_date,
+                                    c.ctrl_rem_time,
+                                    c.ctrl_rem_note,
+                                )
+                            })
+                        })
+                    });
+                    let Some((mh, edit_id, cal_type, repeat, before_min, ct, cd, ctm, cn)) = snapshot else {
+                        return 0;
+                    };
+                    let title = get_window_text(ct).trim().to_string();
+                    if title.is_empty() {
+                        SETTINGS_CTX.with(|cell| {
+                            if let Ok(mut g) = cell.try_borrow_mut() {
+                                if let Some(ref mut c) = *g {
+                                    c.rem_status_msg = "Vui lòng nhập nội dung nhắc việc.".to_string();
+                                    c.rem_status_tone = STATUS_ERROR;
+                                }
+                            }
+                        });
+                        InvalidateRect(hwnd, null(), 0);
+                        return 0;
+                    }
+                    let raw_date = get_window_text(cd);
+                    let raw_time = get_window_text(ctm);
+                    let note = get_window_text(cn).trim().to_string();
+                    let parsed_date = parse_date_input(&raw_date, cal_type, repeat);
+                    let parsed_time = parse_time_input(&raw_time);
+                    match (parsed_date, parsed_time) {
+                        (Ok((day, month, year)), Ok(time_hhmm)) => {
+                            let saved = SETTINGS_CTX.with(|cell| {
+                                let Ok(mut g) = cell.try_borrow_mut() else {
+                                    return Err("Không truy cập được trạng thái cài đặt.".to_string());
+                                };
+                                let Some(ref mut c) = *g else {
+                                    return Err("Cửa sổ cài đặt đã đóng.".to_string());
+                                };
+                                let is_edit = edit_id.is_some();
+                                if let Some(ref eid) = edit_id {
+                                    if let Some(existing) = c.reminders.iter_mut().find(|r| r.id == *eid) {
+                                        existing.title = title.clone();
+                                        existing.cal_type = cal_type;
+                                        existing.day = day;
+                                        existing.month = month;
+                                        existing.year = year;
+                                        existing.time_hhmm = time_hhmm.clone();
+                                        existing.repeat = repeat;
+                                        existing.remind_before_min = before_min;
+                                        existing.note = note.clone();
+                                        existing.last_notified_key = None;
+                                    }
+                                } else {
+                                    c.reminders.push(ReminderItem {
+                                        id: generate_reminder_id(),
+                                        title: title.clone(),
+                                        cal_type,
+                                        day,
+                                        month,
+                                        year,
+                                        time_hhmm,
+                                        repeat,
+                                        remind_before_min: before_min,
+                                        note,
+                                        completed_dates: Vec::new(),
+                                        last_notified_key: None,
+                                    });
+                                }
+                                save_reminders(&c.reminders)?;
+                                c.rem_editing_id = None;
+                                c.rem_status_msg = if is_edit {
+                                    "Đã cập nhật nhắc việc.".to_string()
+                                } else {
+                                    "Đã thêm nhắc việc mới!".to_string()
+                                };
+                                c.rem_status_tone = STATUS_SUCCESS;
+                                Ok(())
+                            });
+                            if saved.is_ok() {
+                                set_text(ct, "");
+                                set_text(ctm, "");
+                                set_text(cn, "");
+                                PostMessageW(mh, WM_APP_SETTINGS_REMINDERS, 0, 0);
+                            } else if let Err(err) = saved {
+                                SETTINGS_CTX.with(|cell| {
+                                    if let Ok(mut g) = cell.try_borrow_mut() {
+                                        if let Some(ref mut c) = *g {
+                                            c.rem_status_msg = err;
+                                            c.rem_status_tone = STATUS_ERROR;
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                        (Err(err), _) | (_, Err(err)) => {
+                            SETTINGS_CTX.with(|cell| {
+                                if let Ok(mut g) = cell.try_borrow_mut() {
+                                    if let Some(ref mut c) = *g {
+                                        c.rem_status_msg = err;
+                                        c.rem_status_tone = STATUS_ERROR;
+                                    }
+                                }
+                            });
+                        }
+                    }
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                HitId::RemToggleDone(ref rid) => {
+                    let mh = SETTINGS_CTX.with(|cell| {
+                        let Ok(mut g) = cell.try_borrow_mut() else {
+                            return None;
+                        };
+                        let c = g.as_mut()?;
+                        let today = today_local_date();
+                        if let Some(it) = c.reminders.iter_mut().find(|r| r.id == *rid) {
+                            let target_iso = next_occurrence_date(it, today)
+                                .map(format_iso)
+                                .unwrap_or_else(today_iso);
+                            it.toggle_done_on(&target_iso);
+                            let _ = save_reminders(&c.reminders);
+                            return Some(c.main_hwnd);
+                        }
+                        None
+                    });
+                    if let Some(mh) = mh {
+                        PostMessageW(mh, WM_APP_SETTINGS_REMINDERS, 0, 0);
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                }
+                HitId::RemEdit(ref rid) => {
+                    let loaded = SETTINGS_CTX.with(|cell| {
+                        let Ok(mut g) = cell.try_borrow_mut() else {
+                            return None;
+                        };
+                        let c = g.as_mut()?;
+                        let it = c.reminders.iter().find(|r| r.id == *rid)?.clone();
+                        c.rem_editing_id = Some(it.id.clone());
+                        c.rem_cal_type = it.cal_type;
+                        c.rem_repeat = it.repeat;
+                        c.rem_before_min = it.remind_before_min;
+                        c.rem_status_msg = format!("Đang sửa: {}", it.title);
+                        c.rem_status_tone = STATUS_INFO;
+                        let date_txt = if let Some(y) = it.year {
+                            format!("{:02}/{:02}/{:04}", it.day, it.month, y)
+                        } else if it.repeat == ReminderRepeat::Monthly {
+                            format!("{:02}", it.day)
+                        } else {
+                            format!("{:02}/{:02}", it.day, it.month)
+                        };
+                        Some((
+                            c.ctrl_rem_title,
+                            c.ctrl_rem_date,
+                            c.ctrl_rem_time,
+                            c.ctrl_rem_note,
+                            it.title,
+                            date_txt,
+                            it.time_hhmm.unwrap_or_default(),
+                            it.note,
+                        ))
+                    });
+                    if let Some((ct, cd, ctm, cn, title, date_txt, time_txt, note)) = loaded {
+                        set_text(ct, &title);
+                        set_text(cd, &date_txt);
+                        set_text(ctm, &time_txt);
+                        set_text(cn, &note);
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                }
+                HitId::RemDelete(ref rid) => {
+                    let mh = SETTINGS_CTX.with(|cell| {
+                        let Ok(mut g) = cell.try_borrow_mut() else {
+                            return None;
+                        };
+                        let c = g.as_mut()?;
+                        let before = c.reminders.len();
+                        c.reminders.retain(|r| r.id != *rid);
+                        if c.reminders.len() != before {
+                            if c.rem_editing_id.as_deref() == Some(rid.as_str()) {
+                                c.rem_editing_id = None;
+                            }
+                            let _ = save_reminders(&c.reminders);
+                            c.rem_status_msg = "Đã xóa nhắc việc.".to_string();
+                            c.rem_status_tone = STATUS_SUCCESS;
+                            return Some(c.main_hwnd);
+                        }
+                        None
+                    });
+                    if let Some(mh) = mh {
+                        PostMessageW(mh, WM_APP_SETTINGS_REMINDERS, 0, 0);
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                }
+            }
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) & 0xFFFF) as i16 as f32;
+            let need_redraw = SETTINGS_CTX.with(|cell| {
+                let Ok(mut g) = cell.try_borrow_mut() else {
+                    return false;
+                };
+                let Some(ref mut c) = *g else {
+                    return false;
+                };
+                if c.active_tab == 1 && c.rem_max_scroll > 0.0 {
+                    c.rem_scroll_y = (c.rem_scroll_y - delta * 0.25).clamp(0.0, c.rem_max_scroll);
+                    return true;
+                }
+                false
+            });
+            if need_redraw {
+                InvalidateRect(hwnd, null(), 0);
             }
             0
         }

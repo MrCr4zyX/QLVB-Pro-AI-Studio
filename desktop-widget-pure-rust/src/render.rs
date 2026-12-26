@@ -1,4 +1,7 @@
 use crate::model::{build_month_cells, count_alerts, display_date, EnrichedReport, ReportTag};
+use crate::reminders::{
+    count_reminders_on_date, reminders_for_iso, ReminderCalType, ReminderItem,
+};
 use crate::sync::WidgetConfig;
 use std::collections::HashMap;
 use std::ptr::{null, null_mut};
@@ -65,6 +68,8 @@ pub enum HitAction {
     BackToList,
     OpenMainApp,
     SelectReport(usize),
+    AddReminderForDay(String),
+    ToggleReminderDone(String, String),
 }
 
 #[derive(Debug, Clone)]
@@ -91,6 +96,7 @@ pub struct RenderInput<'a> {
     pub scale: f32,
     pub config: &'a WidgetConfig,
     pub reports: &'a [EnrichedReport],
+    pub reminders: &'a [ReminderItem],
     pub list_indices: &'a [usize],
     pub selected_report_idx: Option<usize>,
     pub current_year: i32,
@@ -1714,6 +1720,29 @@ unsafe fn render_calendar_section(
             }
         }
 
+        let (rem_active, rem_total) = count_reminders_on_date(input.reminders, &cell.date_iso);
+        if rem_total > 0 {
+            let dot_d = 4.6 * s;
+            let dot_x = cx + cw_cell - dot_d - 2.6 * s;
+            let dot_y = cy + 2.6 * s;
+            let dot_col = if input.config.theme == "light" {
+                if rem_active > 0 {
+                    argb(255, 109, 40, 217)
+                } else {
+                    argb(145, 124, 58, 237)
+                }
+            } else if rem_active > 0 {
+                argb(255, 167, 139, 250)
+            } else {
+                argb(120, 167, 139, 250)
+            };
+            if rem_active > 0 {
+                fill_round_rect(g, dot_x, dot_y, dot_d, dot_d, dot_d * 0.5, dot_col);
+            } else {
+                stroke_round_rect(g, dot_x, dot_y, dot_d, dot_d, dot_d * 0.5, dot_col, 1.0);
+            }
+        }
+
         hits.push(HitRegion {
             x: cx,
             y: cy,
@@ -1834,6 +1863,44 @@ unsafe fn render_bottom_list(
     let pad = 8.0 * s;
     let hdr_h = 24.0 * s;
 
+    let is_light = input.config.theme == "light";
+    let violet = if is_light {
+        argb(255, 109, 40, 217)
+    } else {
+        argb(255, 167, 139, 250)
+    };
+    let violet_soft = if is_light {
+        argb(26, 109, 40, 217)
+    } else {
+        argb(42, 139, 92, 246)
+    };
+    let violet_border = if is_light {
+        argb(90, 109, 40, 217)
+    } else {
+        argb(105, 167, 139, 250)
+    };
+
+    let day_rem_idxs = if input.list_mode == ListMode::Day {
+        reminders_for_iso(input.reminders, input.selected_date_iso)
+    } else {
+        Vec::new()
+    };
+
+    let close_sz = 19.0 * s;
+    let close_x = x + w - pad - close_sz;
+    let close_y = y + 5.5 * s;
+
+    let add_btn_w = if input.list_mode == ListMode::Day {
+        48.0 * s
+    } else {
+        0.0
+    };
+    let hdr_right_reserve = if input.list_mode == ListMode::Day {
+        close_sz + add_btn_w + 18.0 * s
+    } else {
+        close_sz + 14.0 * s
+    };
+
     let title = match input.list_mode {
         ListMode::Overdue => "Báo cáo quá hạn".to_string(),
         ListMode::Urgent => "Sắp đến hạn (≤ 7 ngày)".to_string(),
@@ -1841,15 +1908,16 @@ unsafe fn render_bottom_list(
         ListMode::Day => format!("Ngày {}", display_date(input.selected_date_iso)),
     };
 
-    let tw = text_env.measure_width(&title, 11.6 * s, true) + 6.0 * s;
+    let avail_hdr_w = (w - pad * 2.0 - hdr_right_reserve).max(80.0 * s);
+    let tw = (text_env.measure_width(&title, 11.4 * s, true) + 6.0 * s).min(avail_hdr_w * 0.62);
     push_text(
         text_cmds,
         &title,
         x + pad,
         y + 3.0 * s,
-        tw.min(w - 92.0 * s),
+        tw,
         hdr_h,
-        11.6 * s,
+        11.4 * s,
         FW_BOLD,
         pal.text_primary,
         None,
@@ -1859,15 +1927,23 @@ unsafe fn render_bottom_list(
         None,
     );
 
-    let count_str = format!("{} báo cáo", input.list_indices.len());
+    let count_str = if input.list_mode == ListMode::Day && !day_rem_idxs.is_empty() {
+        if input.list_indices.is_empty() {
+            format!("{} nhắc việc", day_rem_idxs.len())
+        } else {
+            format!("{} BC · {} nhắc", input.list_indices.len(), day_rem_idxs.len())
+        }
+    } else {
+        format!("{} báo cáo", input.list_indices.len())
+    };
     push_text(
         text_cmds,
         &count_str,
-        x + pad + tw.min(w - 92.0 * s),
+        x + pad + tw,
         y + 3.0 * s,
-        90.0 * s,
+        (avail_hdr_w - tw).max(20.0 * s),
         hdr_h,
-        10.0 * s,
+        9.8 * s,
         FW_REGULAR,
         pal.text_muted,
         None,
@@ -1877,10 +1953,49 @@ unsafe fn render_bottom_list(
         None,
     );
 
+    // `+ Nhắc` quick-add button in Day mode
+    if input.list_mode == ListMode::Day {
+        let add_h = 18.0 * s;
+        let add_x = close_x - add_btn_w - 5.0 * s;
+        let add_y = y + 6.0 * s;
+        let add_act = HitAction::AddReminderForDay(input.selected_date_iso.to_string());
+        let hov_add = input.hover_action == Some(&add_act);
+        fill_round_rect(
+            g,
+            add_x,
+            add_y,
+            add_btn_w,
+            add_h,
+            5.0 * s,
+            if hov_add { violet } else { violet_soft },
+        );
+        stroke_round_rect(g, add_x, add_y, add_btn_w, add_h, 5.0 * s, violet_border, 1.0);
+        push_text(
+            text_cmds,
+            "+ Nhắc",
+            add_x,
+            add_y - 0.5 * s,
+            add_btn_w,
+            add_h,
+            9.2 * s,
+            FW_BOLD,
+            if hov_add { argb(255, 255, 255, 255) } else { violet },
+            None,
+            ALIGN_CENTER,
+            ALIGN_CENTER,
+            false,
+            None,
+        );
+        hits.push(HitRegion {
+            x: add_x,
+            y: add_y,
+            w: add_btn_w,
+            h: add_h,
+            action: add_act,
+        });
+    }
+
     // Close button `×`
-    let close_sz = 19.0 * s;
-    let close_x = x + w - pad - close_sz;
-    let close_y = y + 5.5 * s;
     let close_act = HitAction::ClosePanel;
     let hov_close = input.hover_action == Some(&close_act);
     if hov_close {
@@ -1914,7 +2029,7 @@ unsafe fn render_bottom_list(
     let body_h = (y + h - body_y - 8.0 * s).max(40.0 * s);
     let card_w = w - pad * 2.0;
 
-    if input.list_indices.is_empty() {
+    if input.list_indices.is_empty() && day_rem_idxs.is_empty() {
         stroke_round_rect_dashed(g, x + pad, body_y, card_w, body_h, 8.0 * s, pal.empty_border, 1.0);
         let msg = if input.config.web_app_url.is_empty() && input.reports.is_empty() {
             "Chưa kết nối dữ liệu QLVB PRO"
@@ -1923,6 +2038,8 @@ unsafe fn render_bottom_list(
         };
         let sub = if input.config.web_app_url.is_empty() && input.reports.is_empty() {
             "Bấm biểu tượng cài đặt để dán mã QLVB_SYNC_V1:..."
+        } else if input.list_mode == ListMode::Day {
+            "Chọn ngày có vạch màu hoặc bấm + Nhắc để thêm nhắc việc cá nhân."
         } else {
             "Chọn các ngày có vạch màu trên lịch để xem danh sách báo cáo."
         };
@@ -1963,29 +2080,251 @@ unsafe fn render_bottom_list(
     }
 
     let body_clip = Some((x, body_y, w, body_h));
-    let card_h = 52.0 * s;
+    let rem_card_h = 38.0 * s;
+    let rep_card_h = 52.0 * s;
+    let sec_lbl_h = 13.5 * s;
     let gap = 5.0 * s;
-    let total_content_h = input.list_indices.len() as f32 * (card_h + gap) - gap;
+
+    let mut total_content_h = 0.0f32;
+    let has_rem = !day_rem_idxs.is_empty();
+    let has_rep = !input.list_indices.is_empty();
+    if has_rem {
+        total_content_h += sec_lbl_h + 2.0 * s;
+        total_content_h += day_rem_idxs.len() as f32 * (rem_card_h + gap) - gap;
+    }
+    if has_rem && has_rep {
+        total_content_h += gap + sec_lbl_h + 2.0 * s;
+    }
+    if has_rep {
+        total_content_h += input.list_indices.len() as f32 * (rep_card_h + gap) - gap;
+    }
+
     let max_scroll = (total_content_h - body_h).max(0.0);
     let scroll = input.scroll_y.clamp(0.0, max_scroll);
+    let mut cur_y = body_y - scroll;
 
+    // 1) Personal Reminders section (only in Day mode)
+    if has_rem {
+        if cur_y + sec_lbl_h >= body_y && cur_y <= body_y + body_h {
+            push_text(
+                text_cmds,
+                "NHẮC VIỆC CÁ NHÂN",
+                x + pad + 2.0 * s,
+                cur_y,
+                card_w,
+                sec_lbl_h,
+                8.8 * s,
+                FW_BOLD,
+                violet,
+                None,
+                ALIGN_NEAR,
+                ALIGN_CENTER,
+                false,
+                body_clip,
+            );
+        }
+        cur_y += sec_lbl_h + 2.0 * s;
+
+        for (rpos, &rem_idx) in day_rem_idxs.iter().enumerate() {
+            let Some(item) = input.reminders.get(rem_idx) else {
+                continue;
+            };
+            let cy = cur_y;
+            cur_y += rem_card_h + if rpos + 1 < day_rem_idxs.len() { gap } else { 0.0 };
+            if cy + rem_card_h < body_y || cy > body_y + body_h {
+                continue;
+            }
+            let done = item.is_done_on(input.selected_date_iso);
+            let toggle_act = HitAction::ToggleReminderDone(
+                item.id.clone(),
+                input.selected_date_iso.to_string(),
+            );
+            let hov_row = input.hover_action == Some(&toggle_act);
+
+            let vis_top = cy.max(body_y);
+            let vis_bot = (cy + rem_card_h).min(body_y + body_h);
+            if cy >= body_y && cy + rem_card_h <= body_y + body_h {
+                fill_round_rect(
+                    g,
+                    x + pad,
+                    cy,
+                    card_w,
+                    rem_card_h,
+                    6.5 * s,
+                    if hov_row { pal.card_hover } else { violet_soft },
+                );
+                stroke_round_rect(
+                    g,
+                    x + pad,
+                    cy,
+                    card_w,
+                    rem_card_h,
+                    6.5 * s,
+                    if done { pal.border_subtle } else { violet_border },
+                    1.0,
+                );
+                // Left violet accent bar
+                fill_round_rect(
+                    g,
+                    x + pad + 2.0 * s,
+                    cy + 5.0 * s,
+                    2.6 * s,
+                    rem_card_h - 10.0 * s,
+                    1.3 * s,
+                    if done { pal.text_dim } else { violet },
+                );
+            } else {
+                fill_round_rect(
+                    g,
+                    x + pad,
+                    vis_top,
+                    card_w,
+                    vis_bot - vis_top,
+                    4.0 * s,
+                    if hov_row { pal.card_hover } else { violet_soft },
+                );
+            }
+
+            // Checkbox indicator
+            let chk_sz = 14.5 * s;
+            let chk_x = x + pad + 9.0 * s;
+            let chk_y = cy + (rem_card_h - chk_sz) * 0.5;
+            if cy >= body_y - 2.0 * s && cy + rem_card_h <= body_y + body_h + 2.0 * s {
+                if done {
+                    fill_round_rect(g, chk_x, chk_y, chk_sz, chk_sz, 3.8 * s, violet);
+                } else {
+                    stroke_round_rect(g, chk_x, chk_y, chk_sz, chk_sz, 3.8 * s, violet, 1.2);
+                }
+            }
+            if done {
+                push_text(
+                    text_cmds,
+                    "✓",
+                    chk_x,
+                    chk_y - 0.8 * s,
+                    chk_sz,
+                    chk_sz,
+                    9.8 * s,
+                    FW_BOLD,
+                    argb(255, 255, 255, 255),
+                    None,
+                    ALIGN_CENTER,
+                    ALIGN_CENTER,
+                    false,
+                    body_clip,
+                );
+            }
+
+            let txt_x = chk_x + chk_sz + 7.0 * s;
+            let txt_w = (x + pad + card_w - txt_x - 8.0 * s).max(40.0 * s);
+            let title_col = if done { pal.text_muted } else { pal.text_primary };
+            push_text(
+                text_cmds,
+                &item.title,
+                txt_x,
+                cy + 4.0 * s,
+                txt_w,
+                15.0 * s,
+                10.6 * s,
+                if done { FW_REGULAR } else { FW_BOLD },
+                title_col,
+                None,
+                ALIGN_NEAR,
+                ALIGN_CENTER,
+                false,
+                body_clip,
+            );
+
+            let mut meta_parts: Vec<String> = Vec::new();
+            if let Some(ref t) = item.time_hhmm {
+                meta_parts.push(t.clone());
+            } else {
+                meta_parts.push("Cả ngày".to_string());
+            }
+            if item.cal_type == ReminderCalType::Lunar {
+                meta_parts.push(format!("ÂL {:02}/{:02}", item.day, item.month));
+            }
+            if item.repeat != crate::reminders::ReminderRepeat::None {
+                meta_parts.push(item.repeat_label().to_string());
+            }
+            if !item.note.trim().is_empty() {
+                meta_parts.push(item.note.trim().to_string());
+            }
+            let meta_line = if done {
+                format!("Đã xong · {}", meta_parts.join(" · "))
+            } else {
+                meta_parts.join(" · ")
+            };
+            push_text(
+                text_cmds,
+                &meta_line,
+                txt_x,
+                cy + 19.5 * s,
+                txt_w,
+                14.0 * s,
+                9.2 * s,
+                FW_REGULAR,
+                pal.text_muted,
+                None,
+                ALIGN_NEAR,
+                ALIGN_CENTER,
+                false,
+                body_clip,
+            );
+
+            if vis_bot > vis_top {
+                hits.push(HitRegion {
+                    x: x + pad,
+                    y: vis_top,
+                    w: card_w,
+                    h: vis_bot - vis_top,
+                    action: toggle_act,
+                });
+            }
+        }
+
+        if has_rep {
+            cur_y += gap;
+            if cur_y + sec_lbl_h >= body_y && cur_y <= body_y + body_h {
+                push_text(
+                    text_cmds,
+                    "BÁO CÁO",
+                    x + pad + 2.0 * s,
+                    cur_y,
+                    card_w,
+                    sec_lbl_h,
+                    8.8 * s,
+                    FW_BOLD,
+                    pal.accent,
+                    None,
+                    ALIGN_NEAR,
+                    ALIGN_CENTER,
+                    false,
+                    body_clip,
+                );
+            }
+            cur_y += sec_lbl_h + 2.0 * s;
+        }
+    }
+
+    // 2) Reports section
     for (pos, &rep_idx) in input.list_indices.iter().enumerate() {
         let Some(rep) = input.reports.get(rep_idx) else {
             continue;
         };
-        let cy = body_y + pos as f32 * (card_h + gap) - scroll;
-        if cy + card_h < body_y || cy > body_y + body_h {
+        let cy = cur_y + pos as f32 * (rep_card_h + gap);
+        if cy + rep_card_h < body_y || cy > body_y + body_h {
             continue;
         }
         let act = HitAction::SelectReport(rep_idx);
         let is_hov = input.hover_action == Some(&act);
-        if cy >= body_y && cy + card_h <= body_y + body_h {
+        if cy >= body_y && cy + rep_card_h <= body_y + body_h {
             fill_round_rect(
                 g,
                 x + pad,
                 cy,
                 card_w,
-                card_h,
+                rep_card_h,
                 7.0 * s,
                 if is_hov { pal.card_hover } else { pal.card_fill },
             );
@@ -1994,7 +2333,7 @@ unsafe fn render_bottom_list(
                 x + pad,
                 cy,
                 card_w,
-                card_h,
+                rep_card_h,
                 7.0 * s,
                 if is_hov { pal.border_strong } else { pal.border_subtle },
                 1.0,
@@ -2005,7 +2344,7 @@ unsafe fn render_bottom_list(
                 x + pad,
                 cy.max(body_y),
                 card_w,
-                (cy + card_h).min(body_y + body_h) - cy.max(body_y),
+                (cy + rep_card_h).min(body_y + body_h) - cy.max(body_y),
                 5.0 * s,
                 if is_hov { pal.card_hover } else { pal.card_fill },
             );
@@ -2041,7 +2380,7 @@ unsafe fn render_bottom_list(
         push_text(text_cmds, &right_meta, x + pad + card_w * 0.44, cy + 35.0 * s, card_w * 0.56 - 7.0 * s, 13.0 * s, 9.4 * s, if rest_tag.is_some() { FW_SEMIBOLD } else { FW_REGULAR }, meta_col, None, ALIGN_FAR, ALIGN_CENTER, false, body_clip);
 
         let hit_top = cy.max(body_y);
-        let hit_bot = (cy + card_h).min(body_y + body_h);
+        let hit_bot = (cy + rep_card_h).min(body_y + body_h);
         if hit_bot > hit_top {
             hits.push(HitRegion {
                 x: x + pad,

@@ -36,6 +36,10 @@ fn default_day_font_weight() -> u32 {
     700
 }
 
+fn default_auto_collapse_sec() -> u32 {
+    45
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetConfig {
@@ -56,6 +60,8 @@ pub struct WidgetConfig {
     pub day_font_size: u8, // 10..=18 logical px for calendar day numerals
     #[serde(default = "default_day_font_weight")]
     pub day_font_weight: u32, // 300 | 400 | 500 | 600 | 700
+    #[serde(default = "default_auto_collapse_sec")]
+    pub auto_collapse_sec: u32, // 0 (off) | 15 | 30 | 45 | 60
     #[serde(default)]
     pub main_app_target: String, // local path (.exe/.html/.lnk) or PWA URL (https://...)
     pub sync_interval_min: u32, // 5 | 10 | 15 | 30
@@ -81,6 +87,7 @@ impl Default for WidgetConfig {
             show_lunar: default_show_lunar(),
             day_font_size: default_day_font_size(),
             day_font_weight: default_day_font_weight(),
+            auto_collapse_sec: default_auto_collapse_sec(),
             main_app_target: String::new(),
             sync_interval_min: 10,
             locked: false,
