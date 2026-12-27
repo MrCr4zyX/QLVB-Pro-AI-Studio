@@ -494,8 +494,8 @@ pub mod win_sys_util {
         SM_CYSMICON, WS_POPUP,
     };
 
-    const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
-    const APP_ICON_ICO: &[u8] = include_bytes!("../icons/icon.ico");
+    const NOTIFY_ICON_PNG: &[u8] = include_bytes!("../icons/notify-logo.png");
+    const NOTIFY_ICON_ICO: &[u8] = include_bytes!("../icons/notify-logo.ico");
 
     const INSTANCE_MUTEX_NAME: &str = "Local\\QLVB_PRO_Desktop_App_SingleInstance";
     const WAKE_EVENT_NAME: &str = "Local\\QLVB_PRO_Desktop_App_WakeEvent";
@@ -666,8 +666,8 @@ pub mod win_sys_util {
     fn ensure_app_icon_files() -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
         let dir = super::resolve_data_dir();
         let _ = std::fs::create_dir_all(&dir);
-        let png_path = dir.join("app-icon.png");
-        let ico_path = dir.join("app-icon.ico");
+        let png_path = dir.join("notify-logo.png");
+        let ico_path = dir.join("notify-logo.ico");
         let write_if_changed = |path: &std::path::Path, bytes: &[u8]| -> Option<std::path::PathBuf> {
             let needs_write = match std::fs::read(path) {
                 Ok(existing) => existing != bytes,
@@ -681,8 +681,8 @@ pub mod win_sys_util {
             Some(path.to_path_buf())
         };
         (
-            write_if_changed(&png_path, APP_ICON_PNG),
-            write_if_changed(&ico_path, APP_ICON_ICO),
+            write_if_changed(&png_path, NOTIFY_ICON_PNG),
+            write_if_changed(&ico_path, NOTIFY_ICON_ICO),
         )
     }
 
@@ -692,19 +692,6 @@ pub mod win_sys_util {
         cx: i32,
         cy: i32,
     ) -> Option<HICON> {
-        for res_id in [1usize, 32512usize] {
-            let h = LoadImageW(
-                hinst,
-                res_id as *const u16,
-                IMAGE_ICON,
-                cx,
-                cy,
-                LR_DEFAULTCOLOR,
-            );
-            if !h.is_null() {
-                return Some(h as HICON);
-            }
-        }
         if let Some(p) = ico_path {
             let wide = to_wide(&p.to_string_lossy());
             let h = LoadImageW(
@@ -714,6 +701,19 @@ pub mod win_sys_util {
                 cx,
                 cy,
                 LR_LOADFROMFILE | LR_DEFAULTCOLOR,
+            );
+            if !h.is_null() {
+                return Some(h as HICON);
+            }
+        }
+        for res_id in [1usize, 32512usize] {
+            let h = LoadImageW(
+                hinst,
+                res_id as *const u16,
+                IMAGE_ICON,
+                cx,
+                cy,
+                LR_DEFAULTCOLOR,
             );
             if !h.is_null() {
                 return Some(h as HICON);
@@ -766,7 +766,7 @@ pub mod win_sys_util {
                 std::mem::size_of::<u32>() as u32,
             );
             let bg_k = to_wide("IconBackgroundColor");
-            let bg_v = to_wide("FF0B4CC4");
+            let bg_v = to_wide("00000000");
             let _ = RegSetValueExW(
                 hkey,
                 bg_k.as_ptr(),
