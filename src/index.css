@@ -62,6 +62,23 @@ body {
   animation: golden-blink 1.2s ease-in-out infinite;
 }
 
+@keyframes logo-golden-glow {
+  0%, 100% {
+    filter: drop-shadow(0 0 1.5px rgba(254, 240, 138, 0.95))
+      drop-shadow(0 0 5px rgba(251, 191, 36, 0.85))
+      drop-shadow(0 0 10px rgba(245, 158, 11, 0.45));
+  }
+  50% {
+    filter: drop-shadow(0 0 1px rgba(251, 191, 36, 0.35))
+      drop-shadow(0 0 2px rgba(245, 158, 11, 0.2));
+  }
+}
+
+.animate-logo-golden-glow {
+  animation: logo-golden-glow 1.4s ease-in-out infinite;
+  will-change: filter;
+}
+
 @keyframes scan-shimmer {
   0% {
     transform: translateX(-140%) skewX(-20deg);

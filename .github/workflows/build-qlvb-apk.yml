@@ -621,7 +621,7 @@ jobs:
           SOURCE = Image.open("assets/icon.png").convert("RGBA")
 
           # Thay doi 2 gia tri nay neu can
-          ICON_RATIO = 0.65
+          ICON_RATIO = 0.60
 
           def centered_logo(size, ratio):
               canvas = Image.new(
@@ -718,7 +718,7 @@ jobs:
                   {"name": "k02_icon_background"}
               )
 
-          color.text = "#00000000"
+          color.text = "#7A0205"
 
           colors_tree.write(
               colors_file,

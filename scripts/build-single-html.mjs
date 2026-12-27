@@ -58,7 +58,6 @@ const inlineRefs = [
   './pwa-192x192.png',
   './apple-touch-icon.png',
   './favicon.ico',
-  './icon.svg',
 ];
 const refUris = inlineRefs
   .map((ref) => [ref, toDataUri(ref)])

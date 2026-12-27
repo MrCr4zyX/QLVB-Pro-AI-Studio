@@ -64,17 +64,17 @@ export const FloatingNotification: React.FC<FloatingNotificationProps> = ({
         {/* Top row */}
         <div className="flex items-start justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl overflow-hidden shadow-md shrink-0 border border-amber-400/60 bg-blue-950 flex items-center justify-center relative">
+            <div className="w-10 h-10 shrink-0 flex items-center justify-center relative">
               <img
                 src={appLogo}
                 alt="K02 Icon"
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain drop-shadow-md"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';
                 }}
               />
-              <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-red-600 rounded-full border-2 border-slate-900 animate-ping" />
-              <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-red-600 rounded-full border-2 border-slate-900" />
+              <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 bg-red-600 rounded-full border-2 border-slate-900 animate-ping" />
+              <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 bg-red-600 rounded-full border-2 border-slate-900" />
             </div>
 
             <div className="min-w-0">

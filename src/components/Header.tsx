@@ -60,12 +60,12 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="max-w-7xl mx-auto px-3.5 py-2 flex items-center justify-between gap-2">
         {/* Brand logo & title */}
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden shadow-md shrink-0 border border-amber-400/50 bg-blue-950 flex items-center justify-center">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 flex items-center justify-center">
             {!imgError ? (
               <img
                 src={appLogo}
                 alt="QLVB Mobile"
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain animate-logo-golden-glow"
                 onError={() => setImgError(true)}
               />
             ) : (

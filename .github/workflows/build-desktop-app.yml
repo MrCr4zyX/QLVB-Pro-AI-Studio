@@ -120,10 +120,11 @@ jobs:
 
           icons_dir = root / 'icons'
           icons_dir.mkdir(parents=True, exist_ok=True)
-          logo_src = Path('public/pwa-512x512.png')
-          if logo_src.exists():
-              shutil.copy2(logo_src, icons_dir / 'icon.png')
           src_icon = icons_dir / 'icon.png'
+          if not src_icon.exists():
+              logo_src = Path('public/pwa-512x512.png')
+              if logo_src.exists():
+                  shutil.copy2(logo_src, src_icon)
           if src_icon.exists():
               im = Image.open(src_icon).convert('RGBA').resize((256, 256), Image.Resampling.LANCZOS)
               im.save(
@@ -131,7 +132,7 @@ jobs:
                   format='ICO',
                   sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
               )
-              print('Generated multi-resolution Windows icon.ico from public/pwa-512x512.png')
+              print('Generated multi-resolution Windows icon.ico from desktop-app/src-tauri/icons/icon.png')
           '@ | python -
 
       - name: Install Rust Stable Toolchain

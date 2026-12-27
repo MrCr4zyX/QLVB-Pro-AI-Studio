@@ -123,11 +123,11 @@ export const InstallApkModal: React.FC<InstallApkModalProps> = ({ isOpen, onClos
         {/* Header */}
         <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl overflow-hidden shadow-md shrink-0 border border-amber-400/50 bg-blue-950 flex items-center justify-center">
+            <div className="w-11 h-11 shrink-0 flex items-center justify-center">
               <img
                 src={appLogo}
                 alt="K02 Icon"
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain drop-shadow-md"
               />
             </div>
             <div>
