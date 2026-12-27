@@ -621,7 +621,7 @@ jobs:
           SOURCE = Image.open("assets/icon.png").convert("RGBA")
 
           # Thay doi 2 gia tri nay neu can
-          ICON_RATIO = 0.60
+          ICON_RATIO = 0.635
 
           def centered_logo(size, ratio):
               canvas = Image.new(
