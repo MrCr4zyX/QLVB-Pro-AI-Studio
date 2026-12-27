@@ -236,8 +236,8 @@ fn open_or_focus_main_window(app: &AppHandle, open_sync_tab: bool) {
             WebviewUrl::App(target_path.into()),
         )
         .title("QLVB PRO — Quản Lý Văn Bản & Thời Hạn Báo Cáo")
-        .inner_size(1180.0, 780.0)
-        .min_inner_size(420.0, 620.0)
+        .inner_size(1180.0, 666.0)
+        .min_inner_size(420.0, 520.0)
         .center()
         .resizable(true)
         .visible(true)
