@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Monitor, Cpu, BellRing, Power, Minimize2, RefreshCw } from 'lucide-react';
+import { Monitor, Cpu, BellRing, Power, Minimize2, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   DesktopAppSettings,
   getDesktopSettings,
@@ -14,6 +14,7 @@ export const DesktopAppCard: React.FC = () => {
   const [isDesktop] = useState(() => isTauriDesktop());
   const [settings, setSettings] = useState<DesktopAppSettings | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -59,25 +60,40 @@ export const DesktopAppCard: React.FC = () => {
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-      <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-gradient-to-r from-slate-900 to-blue-950 text-white">
-        <div className="flex items-center gap-2.5">
+      <button
+        type="button"
+        onClick={() => setIsExpanded((prev) => !prev)}
+        aria-expanded={isExpanded}
+        className={`w-full p-4 flex items-center justify-between gap-3 bg-gradient-to-r from-slate-900 to-blue-950 hover:from-slate-800 hover:to-blue-900 text-white text-left cursor-pointer transition-colors ${
+          isExpanded ? 'border-b border-slate-100' : ''
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
             <Monitor className="w-5 h-5 text-sky-300" />
           </div>
-          <div>
-            <h3 className="text-sm font-bold tracking-tight">
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold tracking-tight truncate">
               Ứng dụng Desktop PC (Tiết kiệm RAM & Chạy nền)
             </h3>
-            <p className="text-[11px] text-sky-200/80 font-medium">
+            <p className="text-[11px] text-sky-200/80 font-medium truncate">
               Tauri WebView2 + nhân Rust chạy ngầm nhận hạn báo cáo & khởi động cùng Windows
             </p>
           </div>
         </div>
-        <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 shrink-0">
-          Portable EXE
-        </span>
-      </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+            Portable EXE
+          </span>
+          {isExpanded ? (
+            <ChevronUp className="w-4 h-4 text-sky-200/80" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-sky-200/80" />
+          )}
+        </div>
+      </button>
 
+      {isExpanded && (
       <div className="p-4 space-y-3">
         {/* Toggle 1: Close to Tray */}
         <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-200 hover:bg-blue-50/30 cursor-pointer transition-colors">
@@ -279,6 +295,7 @@ export const DesktopAppCard: React.FC = () => {
           </button>
         </div>
       </div>
+      )}
     </div>
   );
 };

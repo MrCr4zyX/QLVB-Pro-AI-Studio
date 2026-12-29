@@ -469,7 +469,7 @@ pub fn format_deadline_alert_body(bg_state: &DesktopBgState) -> Option<(String, 
 #[cfg(target_os = "windows")]
 pub mod win_sys_util {
     use std::ptr::{null, null_mut};
-    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicIsize, Ordering};
     use windows_sys::Win32::Foundation::{
         CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND,
     };
@@ -486,8 +486,8 @@ pub mod win_sys_util {
         NOTIFYICONDATAW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, GetSystemMetrics, GetWindowThreadProcessId, LoadImageW, HICON, IMAGE_ICON,
-        LR_DEFAULTCOLOR, LR_LOADFROMFILE, SM_CXICON, SM_CYICON,
+        DestroyIcon, FindWindowExW, GetSystemMetrics, GetWindowThreadProcessId, LoadImageW,
+        HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, SM_CXICON, SM_CYICON,
     };
 
     const NOTIFY_ICON_PNG: &[u8] = include_bytes!("../icons/notify-logo.png");
@@ -814,18 +814,28 @@ pub mod win_sys_util {
         }
     }
 
-    /// Large balloon icon, loaded once and kept for the lifetime of the process.
+    /// Large balloon icon (at least 64px for crisp high-DPI banners), cached once loaded
+    /// so a transient load failure on an early call can be retried later.
     fn balloon_icon() -> Option<HICON> {
-        static ICON: OnceLock<isize> = OnceLock::new();
-        let raw = *ICON.get_or_init(|| unsafe {
+        static ICON: AtomicIsize = AtomicIsize::new(0);
+        let cached = ICON.load(Ordering::Acquire);
+        if cached != 0 {
+            return Some(cached as HICON);
+        }
+        unsafe {
             let (_png_path, ico_path) = ensure_app_icon_files();
-            let cx = GetSystemMetrics(SM_CXICON).max(32);
-            let cy = GetSystemMetrics(SM_CYICON).max(32);
-            load_app_icon(GetModuleHandleW(null()), ico_path.as_deref(), cx, cy)
-                .map(|h| h as isize)
-                .unwrap_or(0)
-        });
-        (raw != 0).then(|| raw as HICON)
+            let cx = GetSystemMetrics(SM_CXICON).max(64);
+            let cy = GetSystemMetrics(SM_CYICON).max(64);
+            let loaded = load_app_icon(GetModuleHandleW(null()), ico_path.as_deref(), cx, cy)?;
+            let raw = loaded as isize;
+            match ICON.compare_exchange(0, raw, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => Some(loaded),
+                Err(existing) => {
+                    let _ = DestroyIcon(loaded);
+                    (existing != 0).then(|| existing as HICON)
+                }
+            }
+        }
     }
 
     /// Show a Windows notification through the app's existing tray icon (no temporary icon).

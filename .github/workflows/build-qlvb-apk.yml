@@ -881,13 +881,12 @@ jobs:
               try:
                   with Image.open(icon_file) as im:
                       rgba = im.convert("RGBA")
-                      quantized = rgba.quantize(colors=256, method=Image.Quantize.FASTOCTREE)
-                      quantized.save(icon_file, format="PNG", optimize=True)
+                      rgba.save(icon_file, format="PNG", optimize=True)
                       compressed_icons += 1
               except Exception as exc:
                   print("Skip icon compression:", icon_file, exc)
 
-          print(f"K02 Android 13 resources updated (removed {removed_splash} unused splash PNGs, compressed {compressed_icons} icons)")
+          print(f"K02 Android 13 resources updated (removed {removed_splash} unused splash PNGs, optimized {compressed_icons} lossless icons)")
           PY
 
       # 13. Kiem tra theme va tai nguyen
