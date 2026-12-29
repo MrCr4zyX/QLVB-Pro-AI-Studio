@@ -134,161 +134,163 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
   const todayIso = toLocalIsoDate(today);
 
   return (
-    <div className="pb-24 lg:pb-6 pt-2.5 lg:pt-3.5 px-3 lg:px-5 w-full space-y-2.5 lg:space-y-3">
-      {/* Month Navigator Header */}
-      <div className="bg-white rounded-2xl py-2 lg:py-2.5 px-3 lg:px-4 border border-slate-200/90 shadow-xs flex items-center justify-between">
-        <button
-          onClick={prevMonth}
-          className="p-1.5 lg:p-2 rounded-lg hover:bg-slate-100 text-slate-600 transition cursor-pointer"
-          aria-label="Tháng trước"
-        >
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-
-        <div className="text-center">
-          <h2 className="text-[13px] sm:text-lg lg:text-xl font-bold text-slate-800 tracking-tight leading-tight">
-            THÁNG {String(currentMonth).padStart(2, '0')}/{currentYear}
-          </h2>
-          <span className="text-[11px] lg:text-xs text-slate-500 font-medium leading-none block mt-0.5">
-            Lịch báo cáo tổng hợp
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={goToday}
-            className="text-[12px] lg:text-sm font-semibold px-2.5 lg:px-3 py-1 lg:py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition cursor-pointer"
-          >
-            Hôm nay
-          </button>
-          <button
-            onClick={nextMonth}
-            className="p-1.5 lg:p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition cursor-pointer"
-            aria-label="Tháng sau"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Legend */}
-      <div className="flex items-center justify-center lg:justify-start gap-3 lg:gap-5 text-[11px] lg:text-[13px] font-semibold text-slate-700 flex-wrap px-1">
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" />
-          Quá hạn
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
-          ≤ 7 ngày
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-yellow-400 shrink-0" />
-          30 ngày
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
-          Hoàn thành
-        </span>
-      </div>
-
-      {/* Side-by-side Calendar Grid & Selected Day Panel on Desktop */}
+    <div className="pb-24 lg:pb-6 pt-2.5 lg:pt-3.5 px-3 lg:px-5 w-full">
+      {/* Side-by-side Calendar Column & Selected Day Panel on Desktop */}
       <div className="space-y-2.5 lg:space-y-0 lg:grid lg:grid-cols-[1.35fr_1fr] lg:gap-4 lg:items-start">
-      {/* Calendar Grid */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
-        {/* Weekday headers */}
-        <div className="grid grid-cols-7 bg-blue-50/70 border-b border-blue-100 text-center py-2 lg:py-2.5 text-[12px] lg:text-sm font-bold text-blue-900">
-          <span>T2</span>
-          <span>T3</span>
-          <span>T4</span>
-          <span>T5</span>
-          <span>T6</span>
-          <span className="text-blue-700">T7</span>
-          <span className="text-red-600">CN</span>
-        </div>
+        <div className="space-y-2.5">
+          {/* Month Navigator Header */}
+          <div className="bg-white rounded-2xl py-2 lg:py-2.5 px-3 lg:px-4 border border-slate-200/90 shadow-xs flex items-center justify-between">
+            <button
+              onClick={prevMonth}
+              className="p-1.5 lg:p-2 rounded-lg hover:bg-slate-100 text-slate-600 transition cursor-pointer"
+              aria-label="Tháng trước"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
 
-        {/* Days grid */}
-        <div className="grid grid-cols-7 gap-px bg-slate-200">
-          {calendarCells.map((cell) => {
-            const dayReports = reportsByDay.get(cell.dateIso) || [];
-            const isSelected = cell.dateIso === selectedDateIso;
-            const isToday = cell.dateIso === todayIso;
+            <div className="text-center">
+              <h2 className="text-[13px] sm:text-lg lg:text-xl font-bold text-slate-800 tracking-tight leading-tight">
+                THÁNG {String(currentMonth).padStart(2, '0')}/{currentYear}
+              </h2>
+              <span className="text-[11px] lg:text-xs text-slate-500 font-medium leading-none block mt-0.5">
+                Lịch báo cáo tổng hợp
+              </span>
+            </div>
 
-            const pending = dayReports.filter((r) => !r.completed_date);
-            const hasOverdue = pending.some((r) => r.due_date < todayIso);
-            const hasUrgent = pending.some((r) => {
-              const diff = (new Date(r.due_date).getTime() - new Date(todayIso).getTime()) / (1000 * 3600 * 24);
-              return diff >= 0 && diff <= 7;
-            });
-            const hasCompleted = dayReports.length > 0 && pending.length === 0;
-
-            let indicatorBg = '';
-            if (hasOverdue) indicatorBg = 'bg-red-500';
-            else if (hasUrgent) indicatorBg = 'bg-amber-500';
-            else if (pending.length > 0) indicatorBg = 'bg-yellow-400';
-            else if (hasCompleted) indicatorBg = 'bg-emerald-500';
-
-            return (
-              <div
-                key={cell.dateIso}
-                onClick={() => setSelectedDateIso(cell.dateIso)}
-                className={`h-[45px] min-h-[45px] lg:h-[68px] lg:min-h-[68px] p-1 lg:p-2 flex flex-col justify-between transition cursor-pointer ${
-                  isSelected
-                    ? 'bg-blue-100 ring-2 ring-blue-600 ring-inset'
-                    : cell.isCurrentMonth
-                    ? 'bg-white hover:bg-slate-50'
-                    : 'bg-slate-50/70 text-slate-300'
-                }`}
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={goToday}
+                className="text-[12px] lg:text-sm font-semibold px-2.5 lg:px-3 py-1 lg:py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition cursor-pointer"
               >
-                <div className="flex items-center justify-between">
-                  {/* Kích thước ngày Lịch */}
-                  <span
-                    className={`text-[13px] lg:text-[15px] font-bold rounded-full w-5 h-5 lg:w-7 lg:h-7 flex items-center justify-center ${
-                        isToday
-                        ? 'bg-blue-600 text-white'
-                        : isSelected
-                        ? 'text-blue-900 font-black'
+                Hôm nay
+              </button>
+              <button
+                onClick={nextMonth}
+                className="p-1.5 lg:p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition cursor-pointer"
+                aria-label="Tháng sau"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Legend */}
+          <div className="flex items-center justify-center gap-3 lg:gap-5 text-[11px] lg:text-[13px] font-semibold text-slate-700 flex-wrap px-1">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" />
+              Quá hạn
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
+              ≤ 7 ngày
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-yellow-400 shrink-0" />
+              30 ngày
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+              Hoàn thành
+            </span>
+          </div>
+
+          {/* Calendar Grid */}
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+            {/* Weekday headers */}
+            <div className="grid grid-cols-7 bg-blue-50/70 border-b border-blue-100 text-center py-2 lg:py-2.5 text-[12px] lg:text-sm font-bold text-blue-900">
+              <span>T2</span>
+              <span>T3</span>
+              <span>T4</span>
+              <span>T5</span>
+              <span>T6</span>
+              <span className="text-blue-700">T7</span>
+              <span className="text-red-600">CN</span>
+            </div>
+
+            {/* Days grid */}
+            <div className="grid grid-cols-7 gap-px bg-slate-200">
+              {calendarCells.map((cell) => {
+                const dayReports = reportsByDay.get(cell.dateIso) || [];
+                const isSelected = cell.dateIso === selectedDateIso;
+                const isToday = cell.dateIso === todayIso;
+
+                const pending = dayReports.filter((r) => !r.completed_date);
+                const hasOverdue = pending.some((r) => r.due_date < todayIso);
+                const hasUrgent = pending.some((r) => {
+                  const diff = (new Date(r.due_date).getTime() - new Date(todayIso).getTime()) / (1000 * 3600 * 24);
+                  return diff >= 0 && diff <= 7;
+                });
+                const hasCompleted = dayReports.length > 0 && pending.length === 0;
+
+                let indicatorBg = '';
+                if (hasOverdue) indicatorBg = 'bg-red-500';
+                else if (hasUrgent) indicatorBg = 'bg-amber-500';
+                else if (pending.length > 0) indicatorBg = 'bg-yellow-400';
+                else if (hasCompleted) indicatorBg = 'bg-emerald-500';
+
+                return (
+                  <div
+                    key={cell.dateIso}
+                    onClick={() => setSelectedDateIso(cell.dateIso)}
+                    className={`h-[45px] min-h-[45px] lg:h-[68px] lg:min-h-[68px] p-1 lg:p-2 flex flex-col justify-between transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-blue-100 ring-2 ring-blue-600 ring-inset'
                         : cell.isCurrentMonth
-                        ? 'text-slate-800'
-                        : 'text-slate-400'
+                        ? 'bg-white hover:bg-slate-50'
+                        : 'bg-slate-50/70 text-slate-300'
                     }`}
                   >
-                    {cell.dayNum}
-                  </span>
-                  {/* Kích thước số lượng báo cáo */}       
-                  {dayReports.length > 0 && (
-                    <span
-                      className={`text-[12px] lg:text-xs leading-[15px] lg:leading-[18px] font-bold px-1 lg:px-1.5 rounded-sm shrink-0 min-w-[16px] lg:min-w-[20px] text-center ${
-                        hasOverdue
-                          ? 'bg-red-100 text-red-700'
-                          : hasUrgent
-                          ? 'bg-orange-100 text-orange-700'
-                          : hasCompleted
-                          ? 'bg-green-100 text-green-700'
-                          : 'bg-yellow-100 text-yellow-700'
-                      }`}
-                    >
-                      {dayReports.length}
-                    </span>
-                  )}
-                </div>
+                    <div className="flex items-center justify-between">
+                      {/* Kích thước ngày Lịch */}
+                      <span
+                        className={`text-[13px] lg:text-[15px] font-bold rounded-full w-5 h-5 lg:w-7 lg:h-7 flex items-center justify-center ${
+                          isToday
+                            ? 'bg-blue-600 text-white'
+                            : isSelected
+                            ? 'text-blue-900 font-black'
+                            : cell.isCurrentMonth
+                            ? 'text-slate-800'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {cell.dayNum}
+                      </span>
+                      {/* Kích thước số lượng báo cáo */}
+                      {dayReports.length > 0 && (
+                        <span
+                          className={`text-[12px] lg:text-xs leading-[15px] lg:leading-[18px] font-bold px-1 lg:px-1.5 rounded-sm shrink-0 min-w-[16px] lg:min-w-[20px] text-center ${
+                            hasOverdue
+                              ? 'bg-red-100 text-red-700'
+                              : hasUrgent
+                              ? 'bg-orange-100 text-orange-700'
+                              : hasCompleted
+                              ? 'bg-green-100 text-green-700'
+                              : 'bg-yellow-100 text-yellow-700'
+                          }`}
+                        >
+                          {dayReports.length}
+                        </span>
+                      )}
+                    </div>
 
-                {/* Status Dot / Mini Badge */}
-                {dayReports.length > 0 && (
-                  <div className="flex items-center gap-1 w-full overflow-hidden leading-tight">
-                    <span className={`w-2 h-2 lg:w-2.5 lg:h-2.5 rounded-full ${indicatorBg} shrink-0`} />
-                    <span className="text-[9px] lg:text-[11px] font-bold text-slate-800 tracking-tight whitespace-nowrap overflow-hidden">
-                      {hasOverdue ? 'Quá' : hasUrgent ? 'Sắp' : hasCompleted ? 'Xong' : 'Chờ'}
-                    </span>
+                    {/* Status Dot / Mini Badge */}
+                    {dayReports.length > 0 && (
+                      <div className="flex items-center gap-1 w-full overflow-hidden leading-tight">
+                        <span className={`w-2 h-2 lg:w-2.5 lg:h-2.5 rounded-full ${indicatorBg} shrink-0`} />
+                        <span className="text-[9px] lg:text-[11px] font-bold text-slate-800 tracking-tight whitespace-nowrap overflow-hidden">
+                          {hasOverdue ? 'Quá' : hasUrgent ? 'Sắp' : hasCompleted ? 'Xong' : 'Chờ'}
+                        </span>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          </div>
         </div>
-      </div>
 
-      {/* Selected Day Reports List */}
-      <div className="bg-white rounded-2xl p-3.5 lg:p-4 border border-slate-200/90 shadow-xs space-y-2.5">
+        {/* Selected Day Reports List */}
+        <div className="bg-white rounded-2xl p-3.5 lg:p-4 border border-slate-200/90 shadow-xs space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs lg:text-sm font-bold text-slate-800 flex items-center gap-1.5 uppercase">
             <CalendarIcon className="w-4 h-4 text-blue-600 shrink-0" />
