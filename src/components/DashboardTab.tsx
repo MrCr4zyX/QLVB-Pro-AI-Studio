@@ -143,7 +143,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         {/* Unified Compact Alert Strip (centered & compact in header gap on >= 1140px, wraps underneath when tight) */}
         {!alertDismissed && (overdueAlertCount > 0 || urgentAlertCount > 0 || isBackupReminderDue) && (
           <div
-            className={`order-3 w-full min-[1140px]:order-2 min-[1140px]:w-fit min-[1140px]:max-w-[440px] min-[1140px]:shrink min-[1140px]:mx-auto rounded-2xl px-3 min-[1140px]:px-2.5 py-2 min-[1140px]:py-1.5 border flex items-center justify-between min-[1140px]:justify-center gap-2.5 min-[1140px]:gap-3 text-xs shadow-xs ${
+            className={`order-3 w-full min-[1140px]:order-2 min-[1140px]:w-fit min-[1140px]:max-w-[460px] min-[1140px]:shrink min-[1140px]:mx-auto rounded-2xl px-3 min-[1140px]:px-2.5 py-2 min-[1140px]:py-1.5 border flex items-center justify-between min-[1140px]:justify-center gap-2.5 min-[1140px]:gap-3 text-xs shadow-xs ${
               overdueAlertCount > 0
                 ? 'bg-rose-50/95 border-rose-200 text-rose-950'
                 : 'bg-amber-50/95 border-amber-200 text-amber-950'
@@ -184,7 +184,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   </div>
                 )}
                 {isBackupReminderDue && (
-                  <div className="text-[11px] font-medium text-slate-600 truncate">
+                  <div className="text-xs lg:text-[13px] font-semibold text-slate-700 truncate">
                     Hãy sao lưu dữ liệu định kỳ!
                   </div>
                 )}
