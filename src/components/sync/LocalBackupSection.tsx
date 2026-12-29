@@ -270,7 +270,7 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
       <div className="bg-blue-50/70 rounded-3xl p-4 border border-blue-200 text-xs text-blue-900 space-y-1.5 leading-relaxed">
         <div className="flex items-center gap-1.5 font-bold">
           <HelpCircle className="w-4 h-4 text-blue-600" />
-          <span>Hướng dẫn đồng bộ dữ liệu giữa Google Drive, PC và QLVB Mobile:</span>
+          <span>Hướng dẫn đồng bộ dữ liệu giữa Google Drive, PC và QLVB PRO:</span>
         </div>
         <ul className="list-disc list-inside space-y-1 text-[11px] text-blue-800/90 pl-1">
           <li>

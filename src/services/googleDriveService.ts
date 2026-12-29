@@ -879,7 +879,7 @@ export async function uploadExcelBackupToDrive(
     name: filename,
     parents: [folderId],
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    description: `Bản sao lưu dữ liệu QLVB Mobile Pro tạo lúc ${now.toLocaleString('vi-VN')}`,
+    description: `Bản sao lưu dữ liệu QLVB PRO tạo lúc ${now.toLocaleString('vi-VN')}`,
   };
 
   const boundary = '-------314159265358979323846';

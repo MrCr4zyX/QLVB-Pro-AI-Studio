@@ -719,7 +719,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         onUpdateState(result.data);
         playSuccessChime();
         notifyAndroidNative(
-          'QLVB Mobile - Khôi phục thành công',
+          'QLVB PRO - Khôi phục thành công',
           `Đã nhập ${result.stats.documents} văn bản, ${result.stats.reports} báo cáo từ "${file.name}"`
         );
         const ocrNote =
@@ -763,7 +763,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
       markWeeklyBackupCompleted();
       playSuccessChime();
       notifyAndroidNative(
-        'QLVB Mobile - Xuất Excel thành công',
+        'QLVB PRO - Xuất Excel thành công',
         `Đã lưu: ${targetPath} (${count} văn bản)`
       );
       setImportStatus({
@@ -811,7 +811,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
       playSuccessChime();
       notifyAndroidNative(
-        'QLVB Mobile - Sao lưu JSON thành công',
+        'QLVB PRO - Sao lưu JSON thành công',
         `Đã lưu: ${targetPath}`
       );
       setImportStatus({
@@ -842,7 +842,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
       const initial = generateInitialData();
       onUpdateState(initial);
       playSuccessChime();
-      notifyAndroidNative('QLVB Mobile', 'Đã đặt lại dữ liệu mẫu QLVB ban đầu');
+      notifyAndroidNative('QLVB PRO', 'Đã đặt lại dữ liệu mẫu QLVB ban đầu');
       showToast('Đã đặt lại dữ liệu mẫu QLVB ban đầu thành công.', 'success');
       setImportStatus({
         type: 'success',

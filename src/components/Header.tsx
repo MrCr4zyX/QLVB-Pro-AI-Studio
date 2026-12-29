@@ -64,7 +64,7 @@ export const Header: React.FC<HeaderProps> = ({
             {!imgError ? (
               <img
                 src={appLogo}
-                alt="QLVB Mobile"
+                alt="QLVB PRO"
                 className="w-full h-full object-contain animate-logo-golden-glow"
                 onError={() => setImgError(true)}
               />
@@ -75,10 +75,10 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <h1 className="text-sm sm:text-base font-bold text-white tracking-tight leading-none whitespace-nowrap">
-                QLVB Mobile
+                QLVB PRO
               </h1>
               <span className="text-[9px] px-1 py-0.5 rounded font-bold bg-red-600/90 text-white tracking-wider shrink-0">
-                PRO
+                VIP
               </span>
             </div>
             <div
@@ -131,7 +131,7 @@ export const Header: React.FC<HeaderProps> = ({
                 '🔔 Cảnh báo hạn báo cáo!',
                 unreadAlertsCount > 0
                   ? `Có ${unreadAlertsCount} kỳ báo cáo quá hạn hoặc đến hạn cần xử lý!`
-                  : 'Hệ thống QLVB Mobile: Đang theo dõi tiến độ báo cáo'
+                  : 'Hệ thống QLVB PRO: Đang theo dõi tiến độ báo cáo'
               );
             }}
             className="relative min-w-[38px] min-h-[38px] p-2 rounded-lg bg-blue-800/70 hover:bg-blue-700/80 text-blue-100 transition active:scale-95 flex items-center justify-center"
