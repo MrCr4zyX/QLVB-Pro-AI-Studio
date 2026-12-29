@@ -153,41 +153,56 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
   };
 
   return (
-    <div className="pb-24 pt-3 px-4 sm:px-6 max-w-6xl mx-auto space-y-3 flex flex-col min-h-[calc(100vh-100px)]">
-      {/* Search Bar */}
-      <div className="bg-white rounded-2xl p-2.5 border border-slate-200/90 shadow-xs flex items-center gap-2">
-        <Search className="w-4 h-4 animate-golden-blink shrink-0 ml-1" strokeWidth={3} />
-        <input
-          type="text"
-          placeholder="Tìm theo số, ký hiệu, cơ quan, trích yếu..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full text-xs text-slate-800 placeholder-slate-400 outline-none bg-transparent"
-        />
-        {searchTerm && (
-          <button
-            onClick={() => setSearchTerm('')}
-            className="p-1 rounded-full text-slate-400 hover:text-slate-600"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        )}
-        <button
-          onClick={() => setShowFilters(!showFilters)}
-          className={`flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-xl transition shrink-0 ${
-            activeFilterCount > 0 || showFilters
-              ? 'bg-blue-100 text-blue-700'
-              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-          }`}
-        >
-          <Filter className="w-3.5 h-3.5" />
-          <span>Lọc</span>
-          {activeFilterCount > 0 && (
-            <span className="w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] flex items-center justify-center font-bold">
-              {activeFilterCount}
-            </span>
+    <div className="pb-24 lg:pb-6 pt-3 lg:pt-3.5 px-3.5 lg:px-5 w-full space-y-3 flex flex-col min-h-[calc(100vh-100px)]">
+      {/* Search Bar + Desktop Actions */}
+      <div className="flex items-center gap-2.5">
+        <div className="flex-1 min-w-0 bg-white rounded-2xl p-2.5 lg:px-3.5 border border-slate-200/90 shadow-xs flex items-center gap-2">
+          <Search className="w-4 h-4 lg:w-[18px] lg:h-[18px] animate-golden-blink shrink-0 ml-1" strokeWidth={3} />
+          <input
+            type="text"
+            placeholder="Tìm theo số, ký hiệu, cơ quan, trích yếu..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full text-xs lg:text-sm text-slate-800 placeholder-slate-400 outline-none bg-transparent"
+          />
+          {searchTerm && (
+            <button
+              onClick={() => setSearchTerm('')}
+              className="p-1 rounded-full text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+            </button>
           )}
-        </button>
+          <button
+            onClick={() => setShowFilters(!showFilters)}
+            className={`flex items-center gap-1.5 text-xs lg:text-sm font-semibold px-2.5 lg:px-3 py-1.5 rounded-xl transition shrink-0 cursor-pointer ${
+              activeFilterCount > 0 || showFilters
+                ? 'bg-blue-100 text-blue-700'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+            <span>Lọc</span>
+            {activeFilterCount > 0 && (
+              <span className="w-4 h-4 lg:w-5 lg:h-5 rounded-full bg-blue-600 text-white text-[9px] lg:text-[10px] flex items-center justify-center font-bold">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Inline Desktop Scan & Add Buttons */}
+        <div className="hidden lg:flex items-center gap-2 shrink-0">
+          <QuickScanFab onQuickScan={onQuickScan} size="sm" floating={false} menuDirection="down" />
+          <button
+            type="button"
+            onClick={onAddNew}
+            className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-xs transition active:scale-95 whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-4 h-4 shrink-0" strokeWidth={2.5} />
+            <span>Thêm VB</span>
+          </button>
+        </div>
       </div>
 
       {/* Quick 1-Tap Status Filter Bar + Sort Selector */}
@@ -208,7 +223,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                 key={status}
                 type="button"
                 onClick={() => setSelectedEffect(status)}
-                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition whitespace-nowrap shrink-0 tabular-nums ${
+                className={`px-2.5 lg:px-3.5 py-1.5 rounded-xl border text-[11px] lg:text-[13px] font-semibold transition whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
                   isActive
                     ? `${activeColors} shadow-xs`
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
@@ -221,12 +236,12 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
-          <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <ArrowUpDown className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-slate-400 shrink-0" />
           <select
             aria-label="Sắp xếp danh sách văn bản"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as DocumentSortKey)}
-            className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-blue-200 cursor-pointer"
+            className="bg-white border border-slate-200 rounded-xl px-2.5 lg:px-3 py-1.5 text-[11px] lg:text-[13px] font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-blue-200 cursor-pointer"
           >
             <option value="issued_desc">Mới nhất</option>
             <option value="issued_asc">Cũ nhất</option>
@@ -311,7 +326,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
       )}
 
       {/* Results Count */}
-      <div className="flex items-center justify-between text-xs px-1">
+      <div className="flex items-center justify-between text-xs lg:text-[13px] px-1">
         <span className="text-slate-500 font-medium">
           Hiển thị <strong className="text-slate-800">{filteredDocs.length}</strong> / {documents.length} văn bản
         </span>
@@ -354,42 +369,53 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
             return (
               <div
                 key={doc.id}
-                className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-xs hover:border-blue-300 transition-all space-y-2"
+                className="bg-white rounded-2xl p-3.5 lg:px-4 lg:py-3 border border-slate-200/90 shadow-xs hover:border-blue-300 transition-all space-y-2"
               >
                 {/* Row 1: Number/Symbol, Status Badges & Next Deadline */}
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
-                    <span className="text-sm font-black text-blue-900 font-mono tracking-tight break-all">
+                  <div className="flex items-center gap-1.5 lg:gap-2 flex-wrap min-w-0 flex-1">
+                    <span className="text-sm lg:text-base font-black text-blue-900 font-mono tracking-tight break-all">
                       {formatDocCode(doc.number, doc.symbol)}
                     </span>
                     {doc.security_level !== 'Thường' && (
-                      <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-red-100 text-red-700 border border-red-300 flex items-center gap-0.5 shrink-0">
-                        <Shield className="w-2.5 h-2.5 shrink-0" />
+                      <span className="text-[10px] lg:text-xs font-black px-1.5 lg:px-2 py-0.5 rounded bg-red-100 text-red-700 border border-red-300 flex items-center gap-0.5 shrink-0">
+                        <Shield className="w-2.5 h-2.5 lg:w-3 lg:h-3 shrink-0" />
                         {doc.security_level}
                       </span>
                     )}
                     <span
-                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 whitespace-nowrap ${effectBadgeColors}`}
+                      className={`text-[10px] lg:text-xs font-semibold px-2 py-0.5 rounded-full border shrink-0 whitespace-nowrap ${effectBadgeColors}`}
                     >
                       {doc.effect_status}
                     </span>
+                    <div className="hidden lg:flex items-center gap-2 text-[13px] text-slate-600 font-medium min-w-0 ml-1">
+                      <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-slate-500">
+                        <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>{displayDate(doc.issued)}</span>
+                      </span>
+                      <span className="text-slate-300 shrink-0">•</span>
+                      <span className="inline-flex items-center gap-1 text-slate-700 font-semibold min-w-0">
+                        <Building2 className="w-3.5 h-3.5 text-blue-600/80 shrink-0" />
+                        <span className="truncate">{doc.agency || 'Chưa rõ cơ quan'}</span>
+                      </span>
+                    </div>
                   </div>
 
                   {/* Next Deadline Badge */}
                   <div className="text-right shrink-0">
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md inline-block whitespace-nowrap ${nextTagColors}`}>
+                    <span className={`text-[10px] lg:text-xs font-bold px-2 py-0.5 rounded-md inline-block whitespace-nowrap ${nextTagColors}`}>
                       {doc.nextReportLabel}
                     </span>
                     {doc.nextReportDue && (
-                      <div className="text-[10px] text-slate-400 font-medium mt-0.5 whitespace-nowrap">
+                      <div className="text-[10px] lg:text-xs text-slate-500 font-medium mt-0.5 whitespace-nowrap">
                         Hạn: {doc.nextReportDue}
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Row 2: Full-width Date & Issuing Agency (prevents narrow vertical text wrapping) */}
-                <div className="flex items-start gap-2 text-xs text-slate-600 font-medium bg-slate-50/90 px-2.5 py-1.5 rounded-xl border border-slate-100">
+                {/* Row 2 (mobile/tablet only): Full-width Date & Issuing Agency */}
+                <div className="flex lg:hidden items-start gap-2 text-xs text-slate-600 font-medium bg-slate-50/90 px-2.5 py-1.5 rounded-xl border border-slate-100">
                   <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-slate-500">
                     <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     <span>{displayDate(doc.issued)}</span>
@@ -402,10 +428,10 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                 </div>
 
                 {/* Summary */}
-                <FullTextPopover text={doc.summary} className={`text-xs text-slate-800 font-medium leading-relaxed ${isExpanded ? '' : 'line-clamp-2'}`} />
+                <FullTextPopover text={doc.summary} className={`text-xs lg:text-[14.5px] text-slate-800 font-medium leading-relaxed ${isExpanded ? '' : 'line-clamp-2'}`} />
 
                 {/* Tags: Type, Fields */}
-                <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                <div className="flex items-center gap-1.5 flex-wrap text-[11px] lg:text-xs">
                   <span className="font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
                     {doc.typeName}
                   </span>
@@ -452,19 +478,19 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                 )}
 
                 {/* Footer Actions */}
-                <div className="pt-1 flex items-center justify-between border-t border-slate-100 text-xs">
+                <div className="pt-1 flex items-center justify-between border-t border-slate-100 text-xs lg:text-[13px]">
                   <button
                     onClick={() => toggleExpand(doc.id)}
-                    className="flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 font-medium"
+                    className="flex items-center gap-1 text-[11px] lg:text-[13px] text-slate-500 hover:text-slate-800 font-medium cursor-pointer"
                   >
                     {isExpanded ? (
                       <>
-                        <ChevronUp className="w-3.5 h-3.5" />
+                        <ChevronUp className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                         <span>Thu gọn</span>
                       </>
                     ) : (
                       <>
-                        <ChevronDown className="w-3.5 h-3.5" />
+                        <ChevronDown className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                         <span>Chi tiết</span>
                       </>
                     )}
@@ -473,25 +499,25 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => onViewReportsForDoc(doc.id)}
-                      className="flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700"
+                      className="flex items-center gap-1 text-[11px] lg:text-xs font-semibold px-2 lg:px-2.5 py-1 lg:py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer"
                       title="Xem các kỳ hạn báo cáo"
                     >
-                      <Clock className="w-3 h-3" />
+                      <Clock className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
                       <span>{doc.reportsCount} kỳ hạn</span>
                     </button>
                     <button
                       onClick={() => onEdit(doc)}
-                      className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-blue-700 transition"
+                      className="p-1.5 lg:p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-blue-700 transition cursor-pointer"
                       title="Sửa văn bản"
                     >
-                      <Edit2 className="w-3.5 h-3.5" />
+                      <Edit2 className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                     </button>
                     <button
                       onClick={() => onDelete(doc.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 transition"
+                      className="p-1.5 lg:p-2 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 transition cursor-pointer"
                       title="Xóa văn bản"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                     </button>
                   </div>
                 </div>
@@ -501,9 +527,9 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
         )}
       </div>
 
-      {/* Floating Action Buttons (Quick Scan Camera/Gallery + Add Document) */}
+      {/* Floating Action Buttons (mobile/tablet only — inline in top bar on lg+) */}
       <div
-        className="fixed right-4 z-40 flex flex-col items-center gap-3"
+        className="lg:hidden fixed right-4 z-40 flex flex-col items-center gap-3"
         style={{ bottom: 'calc(5.25rem + env(safe-area-inset-bottom, 12px))' }}
       >
         <QuickScanFab onQuickScan={onQuickScan} size="sm" floating={false} />

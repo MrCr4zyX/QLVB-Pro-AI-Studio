@@ -947,7 +947,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   };
 
   return (
-    <div className="pb-24 pt-3 px-3.5 max-w-4xl mx-auto space-y-4">
+    <div className="pb-24 lg:pb-6 pt-3 lg:pt-3.5 px-3.5 lg:px-5 w-full space-y-4">
       {/* Title */}
       <div>
         <h2 className="text-base font-bold text-slate-800 tracking-tight flex items-center gap-2">

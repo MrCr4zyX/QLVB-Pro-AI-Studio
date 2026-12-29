@@ -16,6 +16,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
 
     steps:
       # 1. Lay ma nguon
@@ -914,8 +917,8 @@ jobs:
         with:
           name: K02-Android-Resources
           path: |
-            android/app/src/main/AndroidManifest.xml
-            android/app/src/main/res/
+            android-app/android/app/src/main/AndroidManifest.xml
+            android-app/android/app/src/main/res/
           if-no-files-found: error
           retention-days: 7
 
@@ -931,7 +934,7 @@ jobs:
 
       # 16. Build Optimized Release APK (nen R8 + shrinkResources + ky co dinh)
       - name: Build Optimized APK
-        working-directory: android
+        working-directory: android-app/android
         shell: bash
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -963,7 +966,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: QLVB-PRO-v${{ steps.app_version.outputs.version_name }}-APK
-          path: QLVB-PRO-v*.apk
+          path: android-app/QLVB-PRO-v*.apk
           if-no-files-found: error
           retention-days: 30
 

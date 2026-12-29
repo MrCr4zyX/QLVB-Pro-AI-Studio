@@ -5,12 +5,14 @@ interface QuickScanFabProps {
   onQuickScan: (file: File | null) => void;
   size?: 'sm' | 'md';
   floating?: boolean;
+  menuDirection?: 'up' | 'down';
 }
 
 export const QuickScanFab: React.FC<QuickScanFabProps> = ({
   onQuickScan,
   size = 'md',
   floating = true,
+  menuDirection = 'up',
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -52,8 +54,13 @@ export const QuickScanFab: React.FC<QuickScanFabProps> = ({
     e.target.value = '';
   };
 
-  const buttonSizeClass = size === 'sm' ? 'w-13 h-13 shadow-xl' : 'w-14 h-14 shadow-2xl';
-  const iconSizeClass = size === 'sm' ? 'w-5 h-5' : 'w-6 h-6';
+  const buttonSizeClass =
+    size === 'sm'
+      ? floating
+        ? 'w-13 h-13 shadow-xl'
+        : 'w-10 h-10 shadow-md ring-2'
+      : 'w-14 h-14 shadow-2xl';
+  const iconSizeClass = size === 'sm' ? 'w-[18px] h-[18px]' : 'w-6 h-6';
 
   return (
     <>
@@ -98,7 +105,9 @@ export const QuickScanFab: React.FC<QuickScanFabProps> = ({
           <div
             role="menu"
             aria-label="Chọn nguồn quét văn bản"
-            className="absolute right-0 bottom-full mb-3 z-50 flex flex-col gap-2 items-end"
+            className={`absolute right-0 z-50 flex flex-col gap-2 items-end ${
+              menuDirection === 'down' ? 'top-full mt-2.5' : 'bottom-full mb-3'
+            }`}
           >
             <button
               type="button"

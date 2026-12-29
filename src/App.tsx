@@ -30,7 +30,9 @@ import {
 import { useNotifications } from './hooks/useNotifications';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
+import { SidebarNav, type PeriodMode } from './components/SidebarNav';
 import { DashboardTab } from './components/DashboardTab';
+import { toLocalIsoDate } from './utils/dateUtils';
 import { DocumentsTab } from './components/DocumentsTab';
 import { ReportsTab } from './components/ReportsTab';
 import { CalendarTab } from './components/CalendarTab';
@@ -98,6 +100,13 @@ export default function App() {
   const [reportsInitialFilter, setReportsInitialFilter] = useState<string | null>(null);
   const [reportsPeriod, setReportsPeriod] = useState<{ mode: 'Toàn bộ' | 'Tháng' | 'Quý' | 'Năm'; year: number; month: number; quarter: number } | null>(null);
   const [reportsNavigationId, setReportsNavigationId] = useState(0);
+
+  // Dashboard period filter state (shared between SidebarNav on desktop and DashboardTab)
+  const initialNow = useMemo(() => new Date(), []);
+  const [periodMode, setPeriodMode] = useState<PeriodMode>('Toàn bộ');
+  const [selectedYear, setSelectedYear] = useState<number>(initialNow.getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState<number>(initialNow.getMonth() + 1);
+  const [selectedQuarter, setSelectedQuarter] = useState<number>(Math.floor(initialNow.getMonth() / 3) + 1);
 
   // Online status
   const [isOnline, setIsOnline] = useState(
@@ -332,6 +341,36 @@ export default function App() {
   // Enriched records
   const enrichedReports = useMemo(() => getEnrichedReports(appState), [appState]);
   const enrichedDocuments = useMemo(() => getEnrichedDocuments(appState), [appState]);
+
+  const dashboardProgress = useMemo(() => {
+    const filtered = enrichedReports.filter((r) => {
+      if (periodMode === 'Toàn bộ') return true;
+      const raw = r.due_date;
+      if (!raw) return false;
+      const reportYear = parseInt(raw.slice(0, 4), 10);
+      if (reportYear !== selectedYear) return false;
+      if (periodMode === 'Năm') return true;
+      const reportMonth = raw.length >= 7 ? parseInt(raw.slice(5, 7), 10) : null;
+      if (periodMode === 'Tháng') return reportMonth === selectedMonth;
+      if (periodMode === 'Quý') {
+        if (!reportMonth) return false;
+        return Math.floor((reportMonth - 1) / 3) + 1 === selectedQuarter;
+      }
+      return true;
+    });
+    const todayStr = toLocalIsoDate();
+    const sevenDaysLater = toLocalIsoDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
+    const totalReports = filtered.length;
+    const completed = filtered.filter((r) => r.completed_date).length;
+    const overdue = filtered.filter(
+      (r) => !r.completed_date && r.precision === 'day' && r.due_date < todayStr
+    ).length;
+    const upcoming = filtered.filter(
+      (r) => !r.completed_date && r.precision === 'day' && r.due_date >= todayStr && r.due_date <= sevenDaysLater
+    ).length;
+    const completionRate = totalReports > 0 ? (completed / totalReports) * 100 : 0;
+    return { totalReports, completed, overdue, upcoming, completionRate };
+  }, [enrichedReports, periodMode, selectedYear, selectedMonth, selectedQuarter]);
 
   // Notification hook
   const {
@@ -638,12 +677,41 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Tab Content */}
-      <main className="flex-1 overflow-y-auto overflow-x-hidden scroll-touch">
+      {/* Desktop Sidebar + Main Tab Content */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <SidebarNav
+          currentTab={currentTab}
+          onSelectTab={(tab) => {
+            setReportsInitialFilter(null);
+            setReportsPeriod(null);
+            setReportsNavigationId(id => id + 1);
+            setCurrentTab(tab);
+          }}
+          overdueCount={overdueCount}
+          periodMode={periodMode}
+          selectedYear={selectedYear}
+          selectedMonth={selectedMonth}
+          selectedQuarter={selectedQuarter}
+          onChangePeriodMode={setPeriodMode}
+          onChangeYear={setSelectedYear}
+          onChangeMonth={setSelectedMonth}
+          onChangeQuarter={setSelectedQuarter}
+          progress={dashboardProgress}
+        />
+
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden scroll-touch">
         {currentTab === 'dashboard' && (
           <DashboardTab
             documents={enrichedDocuments}
             reports={enrichedReports}
+            periodMode={periodMode}
+            selectedYear={selectedYear}
+            selectedMonth={selectedMonth}
+            selectedQuarter={selectedQuarter}
+            onChangePeriodMode={setPeriodMode}
+            onChangeYear={setSelectedYear}
+            onChangeMonth={setSelectedMonth}
+            onChangeQuarter={setSelectedQuarter}
             overdueAlertCount={overdueCount}
             urgentAlertCount={Math.max(0, totalAlertsCount - overdueCount)}
             isBackupReminderDue={isBackupReminderDue}
@@ -725,7 +793,8 @@ export default function App() {
             </Suspense>
           </ErrorBoundary>
         )}
-      </main>
+        </main>
+      </div>
 
       {/* Android Bottom Navigation Bar */}
       <BottomNav

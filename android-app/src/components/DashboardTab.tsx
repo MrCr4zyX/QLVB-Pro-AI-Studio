@@ -1,0 +1,532 @@
+import { FullTextPopover } from './FullTextPopover';
+import { QuickScanFab } from './QuickScanFab';
+import React, { useState, useMemo } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Filter,
+  ArrowRight,
+  TrendingUp,
+  PlusCircle,
+  CalendarDays,
+  Edit2,
+  DatabaseBackup,
+  X,
+} from 'lucide-react';
+import { EnrichedReport, EnrichedDocument } from '../types';
+import { formatDocCode, displayDate, toLocalIsoDate } from '../utils/dateUtils';
+
+interface DashboardTabProps {
+  documents: EnrichedDocument[];
+  reports: EnrichedReport[];
+  overdueAlertCount?: number;
+  urgentAlertCount?: number;
+  isBackupReminderDue?: boolean;
+  onOpenNotifications?: () => void;
+  onOpenSync?: () => void;
+  onDismissBackupReminder?: () => void;
+  onOpenReportResult: (reportId: string) => void;
+  onToggleReportComplete: (reportId: string) => void;
+  onNavigateToTab: (tab: 'documents' | 'reports' | 'calendar', filter?: string, period?: { mode: 'Toàn bộ' | 'Tháng' | 'Quý' | 'Năm'; year: number; month: number; quarter: number }) => void;
+  onAddNewDocument: () => void;
+  onQuickScan: (file: File | null) => void;
+  onEditDocument: (doc: EnrichedDocument) => void;
+}
+
+export const DashboardTab: React.FC<DashboardTabProps> = ({
+  documents,
+  reports,
+  overdueAlertCount = 0,
+  urgentAlertCount = 0,
+  isBackupReminderDue = false,
+  onOpenNotifications,
+  onOpenSync,
+  onDismissBackupReminder,
+  onOpenReportResult,
+  onToggleReportComplete,
+  onNavigateToTab,
+  onAddNewDocument,
+  onQuickScan,
+  onEditDocument,
+}) => {
+  const [alertDismissed, setAlertDismissed] = useState(false);
+  const now = new Date();
+  const [periodMode, setPeriodMode] = useState<'Toàn bộ' | 'Tháng' | 'Quý' | 'Năm'>('Toàn bộ');
+  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1);
+  const [selectedQuarter, setSelectedQuarter] = useState<number>(Math.floor(now.getMonth() / 3) + 1);
+
+  // Filter reports according to periodMode
+  const filteredReports = useMemo(() => {
+    return reports.filter((r) => {
+      if (periodMode === 'Toàn bộ') return true;
+      const raw = r.due_date;
+      if (!raw) return false;
+      const reportYear = parseInt(raw.slice(0, 4), 10);
+      if (reportYear !== selectedYear) return false;
+
+      if (periodMode === 'Năm') return true;
+
+      const reportMonth = raw.length >= 7 ? parseInt(raw.slice(5, 7), 10) : null;
+      if (periodMode === 'Tháng') {
+        return reportMonth === selectedMonth;
+      }
+      if (periodMode === 'Quý') {
+        if (!reportMonth) return false;
+        const q = Math.floor((reportMonth - 1) / 3) + 1;
+        return q === selectedQuarter;
+      }
+      return true;
+    });
+  }, [reports, periodMode, selectedYear, selectedMonth, selectedQuarter]);
+
+  // Statistics calculation
+  const stats = useMemo(() => {
+    const todayStr = toLocalIsoDate();
+    const totalReports = filteredReports.length;
+    const completed = filteredReports.filter((r) => r.completed_date).length;
+    const pending = totalReports - completed;
+
+    // Overdue: precision == 'day', incomplete, due_date < today
+    const overdueList = filteredReports.filter(
+      (r) => !r.completed_date && r.precision === 'day' && r.due_date < todayStr
+    );
+
+    // Upcoming in 7 days
+    const sevenDaysLater = toLocalIsoDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
+    const upcomingList = filteredReports.filter(
+      (r) => !r.completed_date && r.precision === 'day' && r.due_date >= todayStr && r.due_date <= sevenDaysLater
+    );
+
+    const completionRate = totalReports > 0 ? (completed / totalReports) * 100 : 0;
+    const priorityList = [...overdueList, ...upcomingList].sort((a, b) => a.due_date.localeCompare(b.due_date));
+
+    return {
+      totalDocs: documents.length,
+      totalReports,
+      completed,
+      pending,
+      overdue: overdueList.length,
+      upcoming: upcomingList.length,
+      completionRate,
+      priorityList,
+    };
+  }, [filteredReports, documents.length]);
+
+  return (
+    <div className="pb-24 pt-2.5 px-3.5 max-w-4xl mx-auto space-y-3">
+      {/* Title & Quick Add Banner */}
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] sm:text-base font-extrabold text-slate-800 tracking-tight leading-snug truncate">
+            TỔNG QUAN CÔNG VIỆC
+          </h2>
+          <p className="text-[11px] text-slate-500 font-medium leading-tight mt-0.5 truncate">
+            Theo Dõi Tiến Độ & Hạn Báo Cáo
+          </p>
+        </div>
+        <button
+          onClick={onAddNewDocument}
+          className="shrink-0 whitespace-nowrap flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-xs transition active:scale-95"
+        >
+          <PlusCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>Thêm VB</span>
+        </button>
+      </div>
+
+      {/* Unified Compact Alert Strip (replaces overlapping startup modal + floating banner) */}
+      {!alertDismissed && (overdueAlertCount > 0 || urgentAlertCount > 0 || isBackupReminderDue) && (
+        <div
+          className={`rounded-2xl px-3 py-2.5 border flex items-center justify-between gap-2.5 text-xs ${
+            overdueAlertCount > 0
+              ? 'bg-rose-50/95 border-rose-200 text-rose-950'
+              : 'bg-amber-50/95 border-amber-200 text-amber-950'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            {overdueAlertCount > 0 || urgentAlertCount > 0 ? (
+              <span className="relative inline-flex shrink-0 mt-0.5 items-center justify-center">
+                <span
+                  className={`absolute -inset-1 rounded-full animate-ping opacity-60 ${
+                    overdueAlertCount > 0 ? 'bg-rose-500' : 'bg-amber-500'
+                  }`}
+                />
+                <AlertTriangle
+                  className={`relative w-4 h-4 animate-pulse ${
+                    overdueAlertCount > 0 ? 'text-rose-600' : 'text-amber-600'
+                  }`}
+                />
+              </span>
+            ) : (
+              <span className="relative inline-flex shrink-0 mt-0.5 items-center justify-center">
+                <span className="absolute -inset-1 rounded-full bg-amber-500 animate-ping opacity-60" />
+                <DatabaseBackup className="relative w-4 h-4 text-amber-600 animate-pulse" />
+              </span>
+            )}
+            <div className="min-w-0 leading-snug space-y-0.5">
+              {(overdueAlertCount > 0 || urgentAlertCount > 0) && (
+                <div className="font-semibold text-[12px] tabular-nums">
+                  {overdueAlertCount > 0 && (
+                    <span className="text-rose-700 font-bold">{overdueAlertCount} quá hạn</span>
+                  )}
+                  {overdueAlertCount > 0 && urgentAlertCount > 0 && (
+                    <span className="mx-1.5 text-slate-400">·</span>
+                  )}
+                  {urgentAlertCount > 0 && (
+                    <span className="text-amber-800 font-bold">{urgentAlertCount} hạn gấp (≤ 7 ngày)</span>
+                  )}
+                </div>
+              )}
+              {isBackupReminderDue && (
+                <div className="text-[11px] font-medium text-slate-600">
+                  Hãy sao lưu dữ liệu định kỳ!
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {(overdueAlertCount > 0 || urgentAlertCount > 0) && onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white transition active:scale-95 whitespace-nowrap ${
+                  overdueAlertCount > 0
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-amber-600 hover:bg-amber-700'
+                }`}
+              >
+                Xem
+              </button>
+            )}
+            {isBackupReminderDue && onOpenSync && (
+              <button
+                type="button"
+                onClick={onOpenSync}
+                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xs transition active:scale-95 whitespace-nowrap"
+              >
+                Sao lưu
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setAlertDismissed(true);
+                if (isBackupReminderDue) onDismissBackupReminder?.();
+              }}
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-black/5 transition"
+              aria-label="Ẩn thông báo"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Period Filter Card */}
+      <div className="bg-white rounded-2xl p-2.5 border border-slate-200/80 shadow-xs space-y-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+            <Filter className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <span>Phạm vi thống kê</span>
+          </div>
+          {periodMode !== 'Toàn bộ' && (
+            <button
+              onClick={() => setPeriodMode('Toàn bộ')}
+              className="text-[11px] text-blue-600 hover:text-blue-800 font-medium whitespace-nowrap"
+            >
+              Xem tất cả
+            </button>
+          )}
+        </div>
+
+        {/* Mode selector pills */}
+        <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl text-xs font-medium text-slate-600">
+          {(['Toàn bộ', 'Tháng', 'Quý', 'Năm'] as const).map((mode) => (
+            <button
+              key={mode}
+              onClick={() => setPeriodMode(mode)}
+              className={`py-1.5 px-1 rounded-lg text-center whitespace-nowrap transition-all ${
+                periodMode === mode
+                  ? 'bg-white text-blue-700 font-bold shadow-xs'
+                  : 'hover:text-slate-800'
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+
+        {/* Dynamic sub-filters for Month / Quarter / Year */}
+        {periodMode !== 'Toàn bộ' && (
+          <div className="flex items-center gap-2 pt-1 border-t border-slate-100 text-xs">
+            {periodMode === 'Tháng' && (
+              <div className="flex-1 flex items-center gap-1.5">
+                <span className="text-slate-500 font-medium shrink-0">Tháng:</span>
+                <select
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 font-medium w-full"
+                >
+                  {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                    <option key={m} value={m}>
+                      Tháng {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {periodMode === 'Quý' && (
+              <div className="flex-1 flex items-center gap-1.5">
+                <span className="text-slate-500 font-medium shrink-0">Quý:</span>
+                <select
+                  value={selectedQuarter}
+                  onChange={(e) => setSelectedQuarter(Number(e.target.value))}
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 font-medium w-full"
+                >
+                  <option value={1}>Quý 1 (Tháng 1-3)</option>
+                  <option value={2}>Quý 2 (Tháng 4-6)</option>
+                  <option value={3}>Quý 3 (Tháng 7-9)</option>
+                  <option value={4}>Quý 4 (Tháng 10-12)</option>
+                </select>
+              </div>
+            )}
+
+            <div className="flex-1 flex items-center gap-1.5">
+              <span className="text-slate-500 font-medium shrink-0">Năm:</span>
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 font-medium w-full"
+              >
+                {Array.from({ length: 9 }, (_, i) => now.getFullYear() - 4 + i).map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 4 Interactive KPI Cards - Aligned 2x2 Grid */}
+      <div className="grid grid-cols-2 gap-2.5">
+        {/* Total Documents */}
+        <div
+          onClick={() => onNavigateToTab('documents')}
+          className="bg-gradient-to-br from-blue-50 to-indigo-50/60 border border-blue-200/80 rounded-2xl p-3 shadow-xs cursor-pointer active:scale-98 transition flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10px] sm:text-[11px] font-extrabold text-blue-700 tracking-tight uppercase whitespace-nowrap truncate">
+              Tổng văn bản
+            </span>
+            <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+          </div>
+          <div className="text-2xl font-black text-blue-900 leading-none my-1.5 tabular-nums">
+            {stats.totalDocs}
+          </div>
+          <div className="text-[10px] text-blue-600/90 font-medium flex items-center justify-between gap-1">
+            <span className="truncate">Toàn hệ thống</span>
+            <ArrowRight className="w-3 h-3 shrink-0" />
+          </div>
+        </div>
+
+        {/* Pending Reports */}
+        <div
+          onClick={() => onNavigateToTab('reports', 'Chưa hoàn thành', { mode: periodMode, year: selectedYear, month: selectedMonth, quarter: selectedQuarter })}
+          className="bg-gradient-to-br from-amber-50 to-yellow-50/60 border border-amber-200/80 rounded-2xl p-3 shadow-xs cursor-pointer active:scale-98 transition flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10px] sm:text-[11px] font-extrabold text-amber-700 tracking-tight uppercase whitespace-nowrap truncate">
+              Chưa hoàn thành
+            </span>
+            <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          </div>
+          <div className="text-2xl font-black text-amber-900 leading-none my-1.5 tabular-nums">
+            {stats.pending}
+          </div>
+          <div className="text-[10px] text-amber-700 font-medium flex items-center justify-between gap-1">
+            <span className="truncate">{stats.totalReports} kỳ trong phạm vi</span>
+            <ArrowRight className="w-3 h-3 shrink-0" />
+          </div>
+        </div>
+
+        {/* Overdue Reports */}
+        <div
+          onClick={() => onNavigateToTab('reports', 'Quá hạn', { mode: periodMode, year: selectedYear, month: selectedMonth, quarter: selectedQuarter })}
+          className="bg-gradient-to-br from-red-50 to-rose-50/60 border border-red-200/80 rounded-2xl p-3 shadow-xs cursor-pointer active:scale-98 transition flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10px] sm:text-[11px] font-extrabold text-red-700 tracking-tight uppercase whitespace-nowrap truncate">
+              Quá hạn
+            </span>
+            <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+          </div>
+          <div className="text-2xl font-black text-red-700 leading-none my-1.5 tabular-nums">
+            {stats.overdue}
+          </div>
+          <div className="text-[10px] text-red-600 font-medium flex items-center justify-between gap-1">
+            <span className="truncate">Cần ưu tiên xử lý</span>
+            <ArrowRight className="w-3 h-3 shrink-0" />
+          </div>
+        </div>
+
+        {/* Completed Reports */}
+        <div
+          onClick={() => onNavigateToTab('reports', 'Hoàn thành', { mode: periodMode, year: selectedYear, month: selectedMonth, quarter: selectedQuarter })}
+          className="bg-gradient-to-br from-emerald-50 to-teal-50/60 border border-emerald-200/80 rounded-2xl p-3 shadow-xs cursor-pointer active:scale-98 transition flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10px] sm:text-[11px] font-extrabold text-emerald-700 tracking-tight uppercase whitespace-nowrap truncate">
+              Đã hoàn thành
+            </span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          </div>
+          <div className="text-2xl font-black text-emerald-800 leading-none my-1.5 tabular-nums">
+            {stats.completed}
+          </div>
+          <div className="text-[10px] text-emerald-600 font-medium flex items-center justify-between gap-1">
+            <span className="truncate">Tiến độ: {stats.completionRate.toFixed(1)}%</span>
+            <ArrowRight className="w-3 h-3 shrink-0" />
+          </div>
+        </div>
+      </div>
+
+      {/* Progress Bar Card */}
+      <div className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-xs space-y-1.5">
+        <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <TrendingUp className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span className="truncate">Tiến độ hoàn thành: {stats.completionRate.toFixed(1)}%</span>
+          </div>
+          <span className="text-slate-500 font-medium shrink-0 whitespace-nowrap">
+            {stats.completed}/{stats.totalReports} kỳ
+          </span>
+        </div>
+        <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+          <div
+            className="bg-gradient-to-r from-emerald-500 to-teal-500 h-2 rounded-full transition-all duration-500"
+            style={{ width: `${Math.min(100, Math.max(0, stats.completionRate))}%` }}
+          />
+        </div>
+        <div className="flex justify-between text-[11px] text-slate-500 font-medium pt-0.5">
+          <span>Đến hạn ≤ 7 ngày: <strong className="text-amber-700">{stats.upcoming} kỳ</strong></span>
+          <span>Quá hạn: <strong className="text-red-600">{stats.overdue} kỳ</strong></span>
+        </div>
+      </div>
+
+      {/* Priority Tasks List */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs sm:text-sm font-extrabold text-red-700 tracking-tight flex items-center gap-1.5 uppercase min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+            <span className="truncate">Ưu tiên (Quá hạn / ≤ 7 ngày)</span>
+          </h3>
+          <span className="shrink-0 whitespace-nowrap text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200/60">
+            {stats.priorityList.length} việc
+          </span>
+        </div>
+
+        {stats.priorityList.length === 0 ? (
+          <div className="bg-white rounded-2xl p-5 text-center border border-slate-200/80 text-slate-500 space-y-1">
+            <CheckCircle2 className="w-7 h-7 text-emerald-500 mx-auto" />
+            <p className="text-xs font-medium text-slate-700">Tuyệt vời! Không có báo cáo nào bị quá hạn hoặc sắp đến hạn trong 7 ngày tới.</p>
+            <p className="text-[11px] text-slate-400">Bạn có thể kiểm tra danh sách đầy đủ ở tab Báo cáo.</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {stats.priorityList.slice(0, 15).map((item) => {
+              const isOverdue = item.tag === 'overdue';
+              const isUrgent = item.tag === 'urgent';
+
+              return (
+                <div
+                  key={item.id}
+                  className={`rounded-2xl p-3 border transition shadow-xs ${
+                    isOverdue
+                      ? 'bg-red-50/80 border-red-200'
+                      : isUrgent
+                      ? 'bg-amber-50/80 border-amber-200'
+                      : 'bg-white border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-1 flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <FullTextPopover
+                          text={formatDocCode(item.number, item.symbol)}
+                          popupContent={`Ngày ban hành: ${displayDate(item.issued) || 'Chưa rõ'}`}
+                          fitWidth
+                          className="text-xs font-bold text-slate-900 hover:text-blue-700 font-mono underline decoration-dotted decoration-slate-400 underline-offset-2 transition-colors"
+                        />
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white/80 border border-slate-200 text-slate-600">
+                          {item.kind}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                            isOverdue
+                              ? 'bg-red-600 text-white'
+                              : isUrgent
+                              ? 'bg-amber-500 text-white'
+                              : 'bg-slate-200 text-slate-800'
+                          }`}
+                        >
+                          {item.countLabel}
+                        </span>
+                      </div>
+                      <FullTextPopover text={item.summary} className="text-xs text-slate-700 font-medium line-clamp-2" />
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 font-medium pt-0.5">
+                        <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+                          <CalendarDays className="w-3 h-3 text-slate-400 shrink-0" />
+                          Hạn: <strong className="text-slate-700">{item.displayDue}</strong>
+                        </span>
+                        <span className="text-slate-300">•</span>
+                        <span className="text-slate-600 font-semibold break-words min-w-0">{item.agency}</span>
+                      </div>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      <button
+                        onClick={() => onToggleReportComplete(item.id)}
+                        className="w-full text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition active:scale-95 whitespace-nowrap"
+                      >
+                        Hoàn thành
+                      </button>
+                      {Boolean(item.completed_date) && (
+                        <button
+                          onClick={() => onOpenReportResult(item.id)}
+                          className="w-full text-[10px] font-medium px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition whitespace-nowrap"
+                        >
+                          Kết quả...
+                        </button>
+                      )}
+                      <button
+                        onClick={() => {
+                          const targetDoc = documents.find((d) => d.id === item.document_id);
+                          if (targetDoc) onEditDocument(targetDoc);
+                        }}
+                        className="p-1.5 rounded-lg bg-white/80 border border-slate-200 text-slate-600 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 transition active:scale-95"
+                        title="Chỉnh sửa văn bản"
+                        aria-label="Chỉnh sửa văn bản"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Floating Quick Scan FAB (Camera + Gallery) */}
+      <QuickScanFab onQuickScan={onQuickScan} size="md" floating />
+    </div>
+  );
+};

@@ -100,36 +100,36 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
   ];
 
   return (
-    <div className="pb-24 pt-3 px-3.5 max-w-4xl mx-auto space-y-3">
+    <div className="pb-24 lg:pb-6 pt-3 lg:pt-3.5 px-3.5 lg:px-5 w-full space-y-3">
       {/* Search Bar */}
-      <div className="bg-white rounded-2xl p-2.5 border border-slate-200/90 shadow-xs flex items-center gap-2">
-        <Search className="w-4 h-4 text-slate-400 shrink-0 ml-1" />
+      <div className="bg-white rounded-2xl p-2.5 lg:px-3.5 border border-slate-200/90 shadow-xs flex items-center gap-2">
+        <Search className="w-4 h-4 lg:w-[18px] lg:h-[18px] text-slate-400 shrink-0 ml-1" />
         <input
           type="text"
           placeholder="Tìm kỳ báo cáo theo số, trích yếu, loại báo cáo..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full text-xs text-slate-800 placeholder-slate-400 outline-none bg-transparent"
+          className="w-full text-xs lg:text-sm text-slate-800 placeholder-slate-400 outline-none bg-transparent"
         />
         {searchTerm && (
           <button
             onClick={() => setSearchTerm('')}
-            className="p-1 rounded-full text-slate-400 hover:text-slate-600"
+            className="p-1 rounded-full text-slate-400 hover:text-slate-600 cursor-pointer"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
           </button>
         )}
       </div>
 
       {/* Horizontal Filter Chips */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs no-scrollbar">
+      <div className="flex items-center gap-1.5 lg:gap-2 overflow-x-auto pb-1 text-xs lg:text-[13px] no-scrollbar">
         {filterOptions.map((opt) => {
           const isActive = statusFilter === opt;
           return (
             <button
               key={opt}
               onClick={() => setStatusFilter(opt)}
-              className={`px-3 py-1.5 rounded-xl font-medium shrink-0 transition ${
+              className={`px-3 lg:px-3.5 py-1.5 rounded-xl font-medium shrink-0 transition cursor-pointer ${
                 isActive
                   ? 'bg-blue-600 text-white font-bold shadow-xs'
                   : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
@@ -142,14 +142,14 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
       </div>
 
       {/* Summary line */}
-      <div className="flex items-center justify-between text-xs px-1 text-slate-500 font-medium">
+      <div className="flex items-center justify-between text-xs lg:text-[13px] px-1 text-slate-500 font-medium">
         <span>
           Hiển thị <strong className="text-slate-800">{filteredReports.length}</strong> / {scopedTotal} kỳ báo cáo
         </span>
         {statusFilter !== 'Tất cả' && (
           <button
             onClick={() => setStatusFilter('Tất cả')}
-            className="text-blue-600 hover:underline"
+            className="text-blue-600 hover:underline cursor-pointer"
           >
             Bỏ lọc trạng thái
           </button>
@@ -182,7 +182,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
             return (
               <div
                 key={report.id}
-                className={`rounded-2xl p-3.5 border transition shadow-xs ${
+                className={`rounded-2xl p-3.5 lg:px-4 lg:py-2.5 border transition shadow-xs ${
                   isDone
                     ? 'bg-slate-50/70 border-slate-200 opacity-90'
                     : isOverdue
@@ -192,29 +192,43 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                     : 'bg-white border-slate-200'
                 }`}
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start lg:items-center justify-between gap-2.5 lg:gap-4">
                   <div className="space-y-1 flex-1 min-w-0">
-                    {/* Header tags */}
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    {/* Header tags + inline deadline & agency on lg+ */}
+                    <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
                       <FullTextPopover
                         text={formatDocCode(report.number, report.symbol)}
                         popupContent={`Ngày ban hành: ${displayDate(report.issued) || 'Chưa rõ'}`}
                         fitWidth
-                        className="text-xs font-bold text-slate-900 hover:text-blue-700 font-mono underline decoration-dotted decoration-slate-400 underline-offset-2 transition-colors"
+                        className="text-xs lg:text-[15px] font-bold text-slate-900 hover:text-blue-700 font-mono underline decoration-dotted decoration-slate-400 underline-offset-2 transition-colors"
                       />
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">
+                      <span className="text-[10px] lg:text-xs font-semibold px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">
                         {report.kind}
                       </span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${tagBadge}`}>
+                      <span className={`text-[10px] lg:text-xs font-bold px-2 py-0.5 rounded-md ${tagBadge}`}>
                         {report.countLabel}
                       </span>
+                      <div className="hidden lg:flex items-center gap-2 text-[13px] text-slate-500 font-medium min-w-0 ml-1">
+                        <span className="inline-flex items-center gap-1 text-slate-700 shrink-0 whitespace-nowrap">
+                          <CalendarDays className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          Hạn: <strong className="text-slate-800">{report.displayDue}</strong>
+                        </span>
+                        {report.completed_date && (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold shrink-0 whitespace-nowrap">
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                            Xong: {report.completed_date}
+                          </span>
+                        )}
+                        <span className="text-slate-300">•</span>
+                        <span className="text-slate-700 font-semibold truncate">{report.agency}</span>
+                      </div>
                     </div>
 
                     {/* Summary */}
-                    <FullTextPopover text={report.summary} className="text-xs text-slate-800 font-medium line-clamp-2 leading-relaxed" />
+                    <FullTextPopover text={report.summary} className="text-xs lg:text-[14.5px] text-slate-800 font-medium line-clamp-2 leading-snug" />
 
-                    {/* Meta */}
-                    <div className="flex items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 font-medium pt-0.5 flex-wrap">
+                    {/* Meta (mobile/tablet only) */}
+                    <div className="flex lg:hidden items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 font-medium pt-0.5 flex-wrap">
                       <span className="inline-flex items-center gap-1 text-slate-700 shrink-0 whitespace-nowrap">
                         <CalendarDays className="w-3 h-3 text-slate-400 shrink-0" />
                         Hạn: <strong>{report.displayDue}</strong>
@@ -230,7 +244,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
                     {/* Report result details if entered */}
                     {(report.result_symbol || report.result_notes) && (
-                      <div className="mt-1.5 p-2 rounded-xl bg-blue-50/80 border border-blue-100 text-[11px] text-blue-900 space-y-0.5">
+                      <div className="mt-1.5 p-2 rounded-xl bg-blue-50/80 border border-blue-100 text-[11px] lg:text-xs text-blue-900 space-y-0.5">
                         {report.result_symbol && (
                           <div>
                             <strong>Số KQ:</strong> {report.result_symbol}
@@ -246,10 +260,10 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                   </div>
 
                   {/* Right Action buttons */}
-                  <div className="flex flex-col items-end gap-1.5 shrink-0 pt-0.5">
+                  <div className="flex flex-col lg:flex-row items-end lg:items-center gap-1.5 shrink-0 pt-0.5 lg:pt-0">
                     <button
                       onClick={() => onToggleReportComplete(report.id)}
-                      className={`w-full text-xs font-bold px-2.5 py-1.5 rounded-xl transition flex items-center justify-center gap-1 active:scale-95 shadow-xs ${
+                      className={`w-full lg:w-auto text-xs lg:text-[13px] font-bold px-2.5 lg:px-3 py-1.5 lg:py-2 rounded-xl transition flex items-center justify-center gap-1 active:scale-95 shadow-xs whitespace-nowrap cursor-pointer ${
                         isDone
                           ? 'bg-amber-100 hover:bg-amber-200 text-amber-800'
                           : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -258,12 +272,12 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                     >
                       {isDone ? (
                         <>
-                          <RotateCcw className="w-3 h-3" />
+                          <RotateCcw className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
                           <span>Hoàn tác</span>
                         </>
                       ) : (
                         <>
-                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <CheckCircle2 className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                           <span>Xong</span>
                         </>
                       )}
@@ -272,7 +286,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                     {isDone && (
                       <button
                         onClick={() => onOpenReportResult(report.id)}
-                        className="w-full text-[10px] font-semibold px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition"
+                        className="w-full lg:w-auto text-[10px] lg:text-xs font-semibold px-2 py-1 lg:py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition whitespace-nowrap cursor-pointer"
                       >
                         Kết quả...
                       </button>
@@ -280,11 +294,11 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
                     <button
                       onClick={() => onEditDocumentById(report.document_id)}
-                      className="p-1.5 rounded-lg bg-white/80 border border-slate-200 text-slate-600 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 transition active:scale-95"
+                      className="p-1.5 lg:p-2 rounded-lg bg-white/85 border border-slate-200 text-slate-600 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 transition active:scale-95 cursor-pointer"
                       title="Chỉnh sửa văn bản"
                       aria-label="Chỉnh sửa văn bản"
                     >
-                      <Edit2 className="w-3.5 h-3.5" />
+                      <Edit2 className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                     </button>
                   </div>
                 </div>

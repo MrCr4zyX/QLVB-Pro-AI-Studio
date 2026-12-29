@@ -57,7 +57,7 @@ export const Header: React.FC<HeaderProps> = ({
       style={{ paddingTop: 'max(0px, env(safe-area-inset-top, 0px))' }}
     >
       {/* Android-like Top Bar */}
-      <div className="max-w-7xl mx-auto px-3.5 py-2 flex items-center justify-between gap-2">
+      <div className="w-full px-3.5 lg:px-5 py-2 flex items-center justify-between gap-2">
         {/* Brand logo & title */}
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 flex items-center justify-center">
@@ -74,10 +74,10 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <h1 className="text-sm sm:text-base font-bold text-white tracking-tight leading-none whitespace-nowrap">
+              <h1 className="text-sm sm:text-base lg:text-lg font-bold text-white tracking-tight leading-none whitespace-nowrap">
                 QLVB PRO
               </h1>
-              <span className="text-[9px] px-1 py-0.5 rounded font-bold bg-red-600/90 text-white tracking-wider shrink-0">
+              <span className="text-[9px] lg:text-[10px] px-1.5 py-0.5 rounded font-bold bg-red-600/90 text-white tracking-wider shrink-0">
                 VIP
               </span>
             </div>
@@ -87,7 +87,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <span
                 ref={subtitleTextRef}
-                className={`text-[10px] text-blue-200/80 font-medium inline-block whitespace-nowrap ${
+                className={`text-[10px] lg:text-[11.5px] text-blue-200/85 font-medium inline-block whitespace-nowrap ${
                   marqueeOverflow > 0 ? 'animate-marquee-bounce' : ''
                 }`}
                 style={
@@ -111,7 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onOpenSync}
-            className={`min-h-[38px] flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition active:scale-95 whitespace-nowrap ${
+            className={`min-h-[38px] lg:min-h-[40px] flex items-center gap-1.5 text-xs lg:text-sm font-semibold px-2.5 lg:px-3.5 py-1.5 rounded-lg border transition active:scale-95 whitespace-nowrap ${
               isSyncActive
                 ? 'bg-white text-blue-900 border-white shadow-xs'
                 : 'bg-blue-800/70 hover:bg-blue-700/80 text-blue-100 border-blue-700/50'

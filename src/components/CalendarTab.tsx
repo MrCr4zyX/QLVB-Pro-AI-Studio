@@ -134,22 +134,22 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
   const todayIso = toLocalIsoDate(today);
 
   return (
-    <div className="pb-24 pt-2 px-3 max-w-4xl mx-auto space-y-2">
-      {/* Month Navigator Header - Compact */}
-      <div className="bg-white rounded-xl py-2 px-3 border border-slate-200/90 shadow-xs flex items-center justify-between">
+    <div className="pb-24 lg:pb-6 pt-2.5 lg:pt-3.5 px-3 lg:px-5 w-full space-y-2.5 lg:space-y-3">
+      {/* Month Navigator Header */}
+      <div className="bg-white rounded-2xl py-2 lg:py-2.5 px-3 lg:px-4 border border-slate-200/90 shadow-xs flex items-center justify-between">
         <button
           onClick={prevMonth}
-          className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition"
+          className="p-1.5 lg:p-2 rounded-lg hover:bg-slate-100 text-slate-600 transition cursor-pointer"
           aria-label="Tháng trước"
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
 
         <div className="text-center">
-          <h2 className="text-[13px] sm:text-lg font-bold text-slate-800 tracking-tight leading-tight">
+          <h2 className="text-[13px] sm:text-lg lg:text-xl font-bold text-slate-800 tracking-tight leading-tight">
             THÁNG {String(currentMonth).padStart(2, '0')}/{currentYear}
           </h2>
-          <span className="text-[11px] text-slate-500 font-medium leading-none block mt-0.5">
+          <span className="text-[11px] lg:text-xs text-slate-500 font-medium leading-none block mt-0.5">
             Lịch báo cáo tổng hợp
           </span>
         </div>
@@ -157,13 +157,13 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
         <div className="flex items-center gap-1.5">
           <button
             onClick={goToday}
-            className="text-[12px] font-semibold px-2 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition"
+            className="text-[12px] lg:text-sm font-semibold px-2.5 lg:px-3 py-1 lg:py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition cursor-pointer"
           >
             Hôm nay
           </button>
           <button
             onClick={nextMonth}
-            className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600 transition"
+            className="p-1.5 lg:p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition cursor-pointer"
             aria-label="Tháng sau"
           >
             <ChevronRight className="w-5 h-5" />
@@ -171,8 +171,8 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
         </div>
       </div>
 
-      {/* Legend - Compact */}
-      <div className="flex items-center justify-center gap-3 text-[11px] font-semibold text-slate-700 flex-wrap py-0">
+      {/* Legend */}
+      <div className="flex items-center justify-center lg:justify-start gap-3 lg:gap-5 text-[11px] lg:text-[13px] font-semibold text-slate-700 flex-wrap px-1">
         <span className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" />
           Quá hạn
@@ -191,10 +191,12 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
         </span>
       </div>
 
+      {/* Side-by-side Calendar Grid & Selected Day Panel on Desktop */}
+      <div className="space-y-2.5 lg:space-y-0 lg:grid lg:grid-cols-[1.35fr_1fr] lg:gap-4 lg:items-start">
       {/* Calendar Grid */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
         {/* Weekday headers */}
-        <div className="grid grid-cols-7 bg-blue-50/70 border-b border-blue-100 text-center py-2 text-[12px] font-bold text-blue-900">
+        <div className="grid grid-cols-7 bg-blue-50/70 border-b border-blue-100 text-center py-2 lg:py-2.5 text-[12px] lg:text-sm font-bold text-blue-900">
           <span>T2</span>
           <span>T3</span>
           <span>T4</span>
@@ -229,7 +231,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
               <div
                 key={cell.dateIso}
                 onClick={() => setSelectedDateIso(cell.dateIso)}
-                className={`h-[45px] min-h-[45px] p-1 flex flex-col justify-between transition cursor-pointer ${
+                className={`h-[45px] min-h-[45px] lg:h-[68px] lg:min-h-[68px] p-1 lg:p-2 flex flex-col justify-between transition cursor-pointer ${
                   isSelected
                     ? 'bg-blue-100 ring-2 ring-blue-600 ring-inset'
                     : cell.isCurrentMonth
@@ -240,7 +242,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                 <div className="flex items-center justify-between">
                   {/* Kích thước ngày Lịch */}
                   <span
-                    className={`text-[13px] font-bold rounded-full w-5 h-5 flex items-center justify-center ${
+                    className={`text-[13px] lg:text-[15px] font-bold rounded-full w-5 h-5 lg:w-7 lg:h-7 flex items-center justify-center ${
                         isToday
                         ? 'bg-blue-600 text-white'
                         : isSelected
@@ -255,7 +257,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                   {/* Kích thước số lượng báo cáo */}       
                   {dayReports.length > 0 && (
                     <span
-                      className={`text-[12px] leading-[15px] font-bold px-1 rounded-sm shrink-0 min-w-[16px] text-center ${
+                      className={`text-[12px] lg:text-xs leading-[15px] lg:leading-[18px] font-bold px-1 lg:px-1.5 rounded-sm shrink-0 min-w-[16px] lg:min-w-[20px] text-center ${
                         hasOverdue
                           ? 'bg-red-100 text-red-700'
                           : hasUrgent
@@ -270,11 +272,11 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                   )}
                 </div>
 
-                {/* Status Dot / Mini Badge - Compact without truncation */}
+                {/* Status Dot / Mini Badge */}
                 {dayReports.length > 0 && (
                   <div className="flex items-center gap-1 w-full overflow-hidden leading-tight">
-                    <span className={`w-2 h-2 rounded-full ${indicatorBg} shrink-0`} />
-                    <span className="text-[9px] font-bold text-slate-800 tracking-tighter whitespace-nowrap overflow-hidden">
+                    <span className={`w-2 h-2 lg:w-2.5 lg:h-2.5 rounded-full ${indicatorBg} shrink-0`} />
+                    <span className="text-[9px] lg:text-[11px] font-bold text-slate-800 tracking-tight whitespace-nowrap overflow-hidden">
                       {hasOverdue ? 'Quá' : hasUrgent ? 'Sắp' : hasCompleted ? 'Xong' : 'Chờ'}
                     </span>
                   </div>
@@ -286,19 +288,19 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
       </div>
 
       {/* Selected Day Reports List */}
-      <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-xs space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase">
-            <CalendarIcon className="w-4 h-4 text-blue-600" />
+      <div className="bg-white rounded-2xl p-3.5 lg:p-4 border border-slate-200/90 shadow-xs space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs lg:text-sm font-bold text-slate-800 flex items-center gap-1.5 uppercase">
+            <CalendarIcon className="w-4 h-4 text-blue-600 shrink-0" />
             <span>Báo cáo ngày {displayDate(selectedDateIso)}</span>
           </h3>
-          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
+          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 shrink-0 tabular-nums">
             {selectedReports.length} kỳ
           </span>
         </div>
 
         {selectedReports.length === 0 ? (
-          <p className="text-xs text-slate-400 italic py-2 text-center">
+          <p className="text-xs lg:text-sm text-slate-400 italic py-4 text-center">
             Không có kỳ hạn báo cáo nào vào ngày này.
           </p>
         ) : (
@@ -323,15 +325,15 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-0.5 flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-slate-900 font-mono">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs lg:text-sm font-bold text-slate-900 font-mono">
                           {report.number}/{report.symbol}
                         </span>
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                        <span className="text-[10px] lg:text-xs font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
                           {report.kind}
                         </span>
                         <span
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                          className={`text-[10px] lg:text-xs font-bold px-1.5 py-0.5 rounded ${
                             isDone
                               ? 'bg-emerald-100 text-emerald-800'
                               : isOverdue
@@ -342,7 +344,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                           {report.countLabel}
                         </span>
                       </div>
-                      <FullTextPopover text={report.summary} className="text-xs text-slate-700 font-medium line-clamp-2" />
+                      <FullTextPopover text={report.summary} className="text-xs lg:text-[14px] text-slate-700 font-medium line-clamp-2 leading-snug" />
                     </div>
 
                     <div className="flex flex-col items-end gap-1 shrink-0">
@@ -381,6 +383,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
             })}
           </div>
         )}
+      </div>
       </div>
     </div>
   );
