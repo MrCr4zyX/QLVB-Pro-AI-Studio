@@ -149,7 +149,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 : 'bg-amber-50/95 border-amber-200 text-amber-950'
             }`}
           >
-            {/* Row 1: Alert Icon & Details */}
+            {/* Row 1: Alert Icon, Details & Top-Right Backup Button (mobile/Android) */}
             <div className="flex items-start min-[1140px]:items-center gap-2 min-w-0 w-full min-[1140px]:w-auto min-[1140px]:flex-initial">
               {overdueAlertCount > 0 || urgentAlertCount > 0 ? (
                 <span className="relative inline-flex shrink-0 mt-0.5 min-[1140px]:mt-0 items-center justify-center">
@@ -190,6 +190,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   </div>
                 )}
               </div>
+              {isBackupReminderDue && onOpenSync && (
+                <button
+                  type="button"
+                  onClick={onOpenSync}
+                  className="min-[1140px]:hidden shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xs transition active:scale-95 whitespace-nowrap cursor-pointer"
+                >
+                  Sao lưu
+                </button>
+              )}
             </div>
 
             {/* Row 2 (mobile/tablet) / Right inline (>= 1140px): Action Buttons */}
@@ -211,7 +220,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 <button
                   type="button"
                   onClick={onOpenSync}
-                  className="px-3 min-[1140px]:px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xs transition active:scale-95 whitespace-nowrap cursor-pointer"
+                  className="hidden min-[1140px]:inline-flex px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xs transition active:scale-95 whitespace-nowrap cursor-pointer"
                 >
                   Sao lưu
                 </button>
