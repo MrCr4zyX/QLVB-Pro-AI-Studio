@@ -140,18 +140,19 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </p>
         </div>
 
-        {/* Unified Compact Alert Strip (centered & compact in header gap on >= 1140px, wraps underneath when tight) */}
+        {/* Unified Compact Alert Strip (centered & compact in header gap on >= 1140px, 2 rows below so text is never clipped on mobile APK) */}
         {!alertDismissed && (overdueAlertCount > 0 || urgentAlertCount > 0 || isBackupReminderDue) && (
           <div
-            className={`order-3 w-full min-[1140px]:order-2 min-[1140px]:w-fit min-[1140px]:max-w-[460px] min-[1140px]:shrink min-[1140px]:mx-auto rounded-2xl px-3 min-[1140px]:px-2.5 py-2 min-[1140px]:py-1.5 border flex items-center justify-between min-[1140px]:justify-center gap-2.5 min-[1140px]:gap-3 text-xs shadow-xs ${
+            className={`order-3 w-full min-[1140px]:order-2 min-[1140px]:w-fit min-[1140px]:max-w-[460px] min-[1140px]:shrink min-[1140px]:mx-auto rounded-2xl px-3 min-[1140px]:px-2.5 py-2.5 min-[1140px]:py-1.5 border flex flex-col min-[1140px]:flex-row min-[1140px]:items-center justify-between min-[1140px]:justify-center gap-2 min-[1140px]:gap-3 text-xs shadow-xs ${
               overdueAlertCount > 0
                 ? 'bg-rose-50/95 border-rose-200 text-rose-950'
                 : 'bg-amber-50/95 border-amber-200 text-amber-950'
             }`}
           >
-            <div className="flex items-center gap-2 min-w-0 flex-1 min-[1140px]:flex-initial">
+            {/* Row 1: Alert Icon & Details */}
+            <div className="flex items-start min-[1140px]:items-center gap-2 min-w-0 w-full min-[1140px]:w-auto min-[1140px]:flex-initial">
               {overdueAlertCount > 0 || urgentAlertCount > 0 ? (
-                <span className="relative inline-flex shrink-0 items-center justify-center">
+                <span className="relative inline-flex shrink-0 mt-0.5 min-[1140px]:mt-0 items-center justify-center">
                   <span
                     className={`absolute -inset-1 rounded-full animate-ping opacity-60 ${
                       overdueAlertCount > 0 ? 'bg-rose-500' : 'bg-amber-500'
@@ -164,14 +165,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   />
                 </span>
               ) : (
-                <span className="relative inline-flex shrink-0 items-center justify-center">
+                <span className="relative inline-flex shrink-0 mt-0.5 min-[1140px]:mt-0 items-center justify-center">
                   <span className="absolute -inset-1 rounded-full bg-amber-500 animate-ping opacity-60" />
                   <DatabaseBackup className="relative w-4 h-4 text-amber-600 animate-pulse" />
                 </span>
               )}
-              <div className="min-w-0 leading-tight space-y-0.5">
+              <div className="min-w-0 flex-1 leading-snug min-[1140px]:leading-tight space-y-0.5">
                 {(overdueAlertCount > 0 || urgentAlertCount > 0) && (
-                  <div className="font-semibold text-[12px] min-[1140px]:text-[12.5px] tabular-nums truncate">
+                  <div className="font-semibold text-[12px] min-[1140px]:text-[12.5px] tabular-nums min-[1140px]:truncate">
                     {overdueAlertCount > 0 && (
                       <span className="text-rose-700 font-bold">{overdueAlertCount} quá hạn</span>
                     )}
@@ -184,19 +185,20 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   </div>
                 )}
                 {isBackupReminderDue && (
-                  <div className="text-xs lg:text-[13px] font-semibold text-slate-700 truncate">
+                  <div className="text-xs lg:text-[13px] font-semibold text-slate-700 min-[1140px]:truncate">
                     Hãy sao lưu dữ liệu định kỳ!
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            {/* Row 2 (mobile/tablet) / Right inline (>= 1140px): Action Buttons */}
+            <div className="flex items-center gap-2 min-[1140px]:gap-1.5 w-full min-[1140px]:w-auto shrink-0 pl-6 min-[1140px]:pl-0">
               {(overdueAlertCount > 0 || urgentAlertCount > 0) && onOpenNotifications && (
                 <button
                   type="button"
                   onClick={onOpenNotifications}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white transition active:scale-95 whitespace-nowrap cursor-pointer ${
+                  className={`px-3 min-[1140px]:px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white transition active:scale-95 whitespace-nowrap cursor-pointer ${
                     overdueAlertCount > 0
                       ? 'bg-rose-600 hover:bg-rose-700'
                       : 'bg-amber-600 hover:bg-amber-700'
@@ -209,7 +211,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 <button
                   type="button"
                   onClick={onOpenSync}
-                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xs transition active:scale-95 whitespace-nowrap cursor-pointer"
+                  className="px-3 min-[1140px]:px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xs transition active:scale-95 whitespace-nowrap cursor-pointer"
                 >
                   Sao lưu
                 </button>
@@ -220,7 +222,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   setAlertDismissed(true);
                   if (isBackupReminderDue) onDismissBackupReminder?.();
                 }}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-black/5 transition cursor-pointer"
+                className="ml-auto min-[1140px]:ml-0 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-black/5 transition cursor-pointer"
                 aria-label="Ẩn thông báo"
               >
                 <X className="w-3.5 h-3.5" />

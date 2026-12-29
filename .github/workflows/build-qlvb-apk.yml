@@ -16,6 +16,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       # 1. Lay ma nguon
@@ -971,20 +973,33 @@ jobs:
       - name: Publish APK to GitHub Releases
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           APP_VERSION_NAME: ${{ steps.app_version.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.app_version.outputs.version_code }}
           TAG_NAME: ${{ steps.app_version.outputs.tag_name }}
         run: |
           APK_OUT="QLVB-PRO-v${APP_VERSION_NAME}.apk"
 
+          set +e
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" "$APK_OUT" --clobber
+            RELEASE_LOG=$(gh release upload "$TAG_NAME" "$APK_OUT" --clobber 2>&1)
+            RC=$?
           else
-            gh release create "$TAG_NAME" \
+            RELEASE_LOG=$(gh release create "$TAG_NAME" \
               "$APK_OUT" \
               --title "QLVB PRO v${APP_VERSION_NAME} (Build ${GITHUB_RUN_NUMBER})" \
               --notes "APK phien ban ${APP_VERSION_NAME} (versionCode ${APP_VERSION_CODE}) tu dong dong goi bang GitHub Actions." \
               --prerelease \
-              --target "$GITHUB_SHA"
+              --target "$GITHUB_SHA" 2>&1)
+            RC=$?
+          fi
+          set -e
+
+          echo "$RELEASE_LOG"
+          if [ "$RC" -ne 0 ]; then
+            if echo "$RELEASE_LOG" | grep -qiE "403|Resource not accessible by integration"; then
+              echo "::warning::Khong du quyen ghi GitHub Releases (HTTP 403). File ${APK_OUT} da duoc tai len san o muc Artifacts cua lan chay nay. De bat tu dong tao Release, vao GitHub Repo -> Settings -> Actions -> General -> Workflow permissions -> chon 'Read and write permissions' (hoac them secret RELEASE_TOKEN)."
+              exit 0
+            fi
+            exit "$RC"
           fi
