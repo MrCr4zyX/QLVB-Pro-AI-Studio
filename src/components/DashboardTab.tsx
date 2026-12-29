@@ -132,10 +132,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       {/* Title, Centered Alert Strip (>= 1140px) & Quick Add Banner */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 lg:gap-3">
         <div className="order-1 min-w-0 flex-1 min-[1140px]:flex-none min-[1140px]:shrink-0">
-          <h2 className="text-[15px] sm:text-base lg:text-xl font-extrabold text-slate-800 tracking-tight leading-snug truncate">
+          <h2 className="text-[15px] sm:text-base lg:text-xl font-extrabold text-slate-800 dark:text-slate-100 tracking-tight leading-snug truncate">
             TỔNG QUAN CÔNG VIỆC
           </h2>
-          <p className="text-[11px] lg:text-[13px] text-slate-500 font-medium leading-tight mt-0.5 truncate">
+          <p className="text-[11px] lg:text-[13px] text-slate-500 dark:text-slate-400 font-medium leading-tight mt-0.5 truncate">
             Theo Dõi Tiến Độ & Hạn Báo Cáo
           </p>
         </div>
@@ -145,8 +145,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           <div
             className={`order-3 w-full min-[1140px]:order-2 min-[1140px]:w-fit min-[1140px]:max-w-[460px] min-[1140px]:shrink min-[1140px]:mx-auto rounded-2xl px-3 min-[1140px]:px-2.5 py-2.5 min-[1140px]:py-1.5 border flex flex-col min-[1140px]:flex-row min-[1140px]:items-center justify-between min-[1140px]:justify-center gap-2 min-[1140px]:gap-3 text-xs shadow-xs ${
               overdueAlertCount > 0
-                ? 'bg-rose-50/95 border-rose-200 text-rose-950'
-                : 'bg-amber-50/95 border-amber-200 text-amber-950'
+                ? 'bg-rose-50/95 border-rose-200 text-rose-950 dark:bg-rose-950/60 dark:border-rose-800/70 dark:text-rose-100'
+                : 'bg-amber-50/95 border-amber-200 text-amber-950 dark:bg-amber-950/55 dark:border-amber-800/70 dark:text-amber-100'
             }`}
           >
             {/* Row 1: Alert Icon, Details & Top-Right Backup Button (mobile/Android) */}
@@ -160,32 +160,32 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   />
                   <AlertTriangle
                     className={`relative w-4 h-4 animate-pulse ${
-                      overdueAlertCount > 0 ? 'text-rose-600' : 'text-amber-600'
+                      overdueAlertCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'
                     }`}
                   />
                 </span>
               ) : (
                 <span className="relative inline-flex shrink-0 mt-0.5 min-[1140px]:mt-0 items-center justify-center">
                   <span className="absolute -inset-1 rounded-full bg-amber-500 animate-ping opacity-60" />
-                  <DatabaseBackup className="relative w-4 h-4 text-amber-600 animate-pulse" />
+                  <DatabaseBackup className="relative w-4 h-4 text-amber-600 dark:text-amber-400 animate-pulse" />
                 </span>
               )}
               <div className="min-w-0 flex-1 leading-snug min-[1140px]:leading-tight space-y-0.5">
                 {(overdueAlertCount > 0 || urgentAlertCount > 0) && (
                   <div className="font-semibold text-[12px] min-[1140px]:text-[12.5px] tabular-nums min-[1140px]:truncate">
                     {overdueAlertCount > 0 && (
-                      <span className="text-rose-700 font-bold">{overdueAlertCount} quá hạn</span>
+                      <span className="text-rose-700 dark:text-rose-300 font-bold">{overdueAlertCount} quá hạn</span>
                     )}
                     {overdueAlertCount > 0 && urgentAlertCount > 0 && (
-                      <span className="mx-1.5 text-slate-400">·</span>
+                      <span className="mx-1.5 text-slate-400 dark:text-slate-500">·</span>
                     )}
                     {urgentAlertCount > 0 && (
-                      <span className="text-amber-800 font-bold">{urgentAlertCount} hạn gấp (≤ 7 ngày)</span>
+                      <span className="text-amber-800 dark:text-amber-300 font-bold">{urgentAlertCount} hạn gấp (≤ 7 ngày)</span>
                     )}
                   </div>
                 )}
                 {isBackupReminderDue && (
-                  <div className="text-xs lg:text-[13px] font-semibold text-slate-700 min-[1140px]:truncate">
+                  <div className="text-xs lg:text-[13px] font-semibold text-slate-700 dark:text-slate-200 min-[1140px]:truncate">
                     Hãy sao lưu dữ liệu định kỳ!
                   </div>
                 )}
@@ -231,7 +231,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   setAlertDismissed(true);
                   if (isBackupReminderDue) onDismissBackupReminder?.();
                 }}
-                className="ml-auto min-[1140px]:ml-0 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-black/5 transition cursor-pointer"
+                className="ml-auto min-[1140px]:ml-0 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-black/5 dark:hover:text-slate-200 dark:hover:bg-white/10 transition cursor-pointer"
                 aria-label="Ẩn thông báo"
               >
                 <X className="w-3.5 h-3.5" />
@@ -255,16 +255,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       </div>
 
       {/* Period Filter Card (mobile/tablet only — shown in left SidebarNav on lg+) */}
-      <div className="lg:hidden bg-white rounded-2xl p-2.5 border border-slate-200/80 shadow-xs space-y-2">
+      <div className="lg:hidden bg-white dark:bg-slate-900 rounded-2xl p-2.5 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-            <Filter className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+            <Filter className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
             <span>Phạm vi thống kê</span>
           </div>
           {periodMode !== 'Toàn bộ' && (
             <button
               onClick={() => setPeriodMode('Toàn bộ')}
-              className="text-[11px] text-blue-600 hover:text-blue-800 font-medium whitespace-nowrap"
+              className="text-[11px] text-blue-600 hover:text-blue-800 dark:text-sky-400 dark:hover:text-sky-300 font-medium whitespace-nowrap"
             >
               Xem tất cả
             </button>
@@ -272,15 +272,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </div>
 
         {/* Mode selector pills */}
-        <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl text-xs font-medium text-slate-600">
+        <div className="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300">
           {(['Toàn bộ', 'Tháng', 'Quý', 'Năm'] as const).map((mode) => (
             <button
               key={mode}
               onClick={() => setPeriodMode(mode)}
               className={`py-1.5 px-1 rounded-lg text-center whitespace-nowrap transition-all ${
                 periodMode === mode
-                  ? 'bg-white text-blue-700 font-bold shadow-xs'
-                  : 'hover:text-slate-800'
+                  ? 'bg-white text-blue-700 font-bold shadow-xs dark:bg-slate-700 dark:text-sky-300'
+                  : 'hover:text-slate-800 dark:hover:text-white'
               }`}
             >
               {mode}
@@ -290,14 +290,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
         {/* Dynamic sub-filters for Month / Quarter / Year */}
         {periodMode !== 'Toàn bộ' && (
-          <div className="flex items-center gap-2 pt-1 border-t border-slate-100 text-xs">
+          <div className="flex items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-800 text-xs">
             {periodMode === 'Tháng' && (
               <div className="flex-1 flex items-center gap-1.5">
-                <span className="text-slate-500 font-medium shrink-0">Tháng:</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Tháng:</span>
                 <select
                   value={selectedMonth}
                   onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                  className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 font-medium w-full"
+                  className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-slate-700 dark:text-slate-100 font-medium w-full"
                 >
                   {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
                     <option key={m} value={m}>
@@ -310,11 +310,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
             {periodMode === 'Quý' && (
               <div className="flex-1 flex items-center gap-1.5">
-                <span className="text-slate-500 font-medium shrink-0">Quý:</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Quý:</span>
                 <select
                   value={selectedQuarter}
                   onChange={(e) => setSelectedQuarter(Number(e.target.value))}
-                  className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 font-medium w-full"
+                  className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-slate-700 dark:text-slate-100 font-medium w-full"
                 >
                   <option value={1}>Quý 1 (Tháng 1-3)</option>
                   <option value={2}>Quý 2 (Tháng 4-6)</option>
@@ -325,11 +325,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             )}
 
             <div className="flex-1 flex items-center gap-1.5">
-              <span className="text-slate-500 font-medium shrink-0">Năm:</span>
+              <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Năm:</span>
               <select
                 value={selectedYear}
                 onChange={(e) => setSelectedYear(Number(e.target.value))}
-                className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 font-medium w-full"
+                className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-slate-700 dark:text-slate-100 font-medium w-full"
               >
                 {Array.from({ length: 9 }, (_, i) => now.getFullYear() - 4 + i).map((y) => (
                   <option key={y} value={y}>
@@ -347,18 +347,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         {/* Total Documents */}
         <div
           onClick={() => onNavigateToTab('documents')}
-          className="bg-gradient-to-br from-blue-50 to-indigo-50/60 border border-blue-200/80 rounded-2xl p-3 lg:p-3.5 shadow-xs cursor-pointer hover:border-blue-300 active:scale-98 transition flex flex-col justify-between"
+          className="bg-gradient-to-br from-blue-50 to-indigo-50/60 dark:from-blue-950/65 dark:to-indigo-950/45 border border-blue-200/80 dark:border-blue-800/70 rounded-2xl p-3 lg:p-3.5 shadow-xs cursor-pointer hover:border-blue-300 dark:hover:border-blue-600 active:scale-98 transition flex flex-col justify-between"
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] sm:text-[11px] lg:text-xs font-extrabold text-blue-700 tracking-tight uppercase whitespace-nowrap truncate">
+            <span className="text-[10px] sm:text-[11px] lg:text-xs font-extrabold text-blue-700 dark:text-sky-300 tracking-tight uppercase whitespace-nowrap truncate">
               Tổng văn bản
             </span>
-            <FileText className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-blue-600 shrink-0" />
+            <FileText className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-blue-600 dark:text-sky-400 shrink-0" />
           </div>
-          <div className="text-2xl lg:text-3xl font-black text-blue-900 leading-none my-1.5 tabular-nums">
+          <div className="text-2xl lg:text-3xl font-black text-blue-900 dark:text-sky-100 leading-none my-1.5 tabular-nums">
             {stats.totalDocs}
           </div>
-          <div className="text-[10px] lg:text-xs text-blue-600/90 font-medium flex items-center justify-between gap-1">
+          <div className="text-[10px] lg:text-xs text-blue-600/90 dark:text-sky-300/85 font-medium flex items-center justify-between gap-1">
             <span className="truncate">Toàn hệ thống</span>
             <ArrowRight className="w-3 h-3 lg:w-3.5 lg:h-3.5 shrink-0" />
           </div>
@@ -367,18 +367,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         {/* Overdue Reports */}
         <div
           onClick={() => onNavigateToTab('reports', 'Quá hạn', { mode: periodMode, year: selectedYear, month: selectedMonth, quarter: selectedQuarter })}
-          className="bg-gradient-to-br from-red-50 to-rose-50/60 border border-red-200/80 rounded-2xl p-3 lg:p-3.5 shadow-xs cursor-pointer hover:border-red-300 active:scale-98 transition flex flex-col justify-between"
+          className="bg-gradient-to-br from-red-50 to-rose-50/60 dark:from-red-950/65 dark:to-rose-950/45 border border-red-200/80 dark:border-red-800/70 rounded-2xl p-3 lg:p-3.5 shadow-xs cursor-pointer hover:border-red-300 dark:hover:border-red-600 active:scale-98 transition flex flex-col justify-between"
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] sm:text-[11px] lg:text-xs font-extrabold text-red-700 tracking-tight uppercase whitespace-nowrap truncate">
+            <span className="text-[10px] sm:text-[11px] lg:text-xs font-extrabold text-red-700 dark:text-rose-300 tracking-tight uppercase whitespace-nowrap truncate">
               Quá hạn
             </span>
-            <AlertTriangle className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-red-600 shrink-0" />
+            <AlertTriangle className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-red-600 dark:text-rose-400 shrink-0" />
           </div>
-          <div className="text-2xl lg:text-3xl font-black text-red-700 leading-none my-1.5 tabular-nums">
+          <div className="text-2xl lg:text-3xl font-black text-red-700 dark:text-rose-200 leading-none my-1.5 tabular-nums">
             {stats.overdue}
           </div>
-          <div className="text-[10px] lg:text-xs text-red-600 font-medium flex items-center justify-between gap-1">
+          <div className="text-[10px] lg:text-xs text-red-600 dark:text-rose-300/85 font-medium flex items-center justify-between gap-1">
             <span className="truncate">Cần ưu tiên xử lý</span>
             <ArrowRight className="w-3 h-3 lg:w-3.5 lg:h-3.5 shrink-0" />
           </div>
@@ -387,18 +387,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         {/* Pending Reports */}
         <div
           onClick={() => onNavigateToTab('reports', 'Chưa hoàn thành', { mode: periodMode, year: selectedYear, month: selectedMonth, quarter: selectedQuarter })}
-          className="bg-gradient-to-br from-amber-50 to-yellow-50/60 border border-amber-200/80 rounded-2xl p-3 lg:p-3.5 shadow-xs cursor-pointer hover:border-amber-300 active:scale-98 transition flex flex-col justify-between"
+          className="bg-gradient-to-br from-amber-50 to-yellow-50/60 dark:from-amber-950/60 dark:to-yellow-950/40 border border-amber-200/80 dark:border-amber-800/70 rounded-2xl p-3 lg:p-3.5 shadow-xs cursor-pointer hover:border-amber-300 dark:hover:border-amber-600 active:scale-98 transition flex flex-col justify-between"
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] sm:text-[11px] lg:text-xs font-extrabold text-amber-700 tracking-tight uppercase whitespace-nowrap truncate">
+            <span className="text-[10px] sm:text-[11px] lg:text-xs font-extrabold text-amber-700 dark:text-amber-300 tracking-tight uppercase whitespace-nowrap truncate">
               Chưa hoàn thành
             </span>
-            <Clock className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-amber-600 shrink-0" />
+            <Clock className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-amber-600 dark:text-amber-400 shrink-0" />
           </div>
-          <div className="text-2xl lg:text-3xl font-black text-amber-900 leading-none my-1.5 tabular-nums">
+          <div className="text-2xl lg:text-3xl font-black text-amber-900 dark:text-amber-100 leading-none my-1.5 tabular-nums">
             {stats.pending}
           </div>
-          <div className="text-[10px] lg:text-xs text-amber-700 font-medium flex items-center justify-between gap-1">
+          <div className="text-[10px] lg:text-xs text-amber-700 dark:text-amber-300/85 font-medium flex items-center justify-between gap-1">
             <span className="truncate">{stats.totalReports} kỳ trong phạm vi</span>
             <ArrowRight className="w-3 h-3 lg:w-3.5 lg:h-3.5 shrink-0" />
           </div>
@@ -407,18 +407,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         {/* Completed Reports */}
         <div
           onClick={() => onNavigateToTab('reports', 'Hoàn thành', { mode: periodMode, year: selectedYear, month: selectedMonth, quarter: selectedQuarter })}
-          className="bg-gradient-to-br from-emerald-50 to-teal-50/60 border border-emerald-200/80 rounded-2xl p-3 lg:p-3.5 shadow-xs cursor-pointer hover:border-emerald-300 active:scale-98 transition flex flex-col justify-between"
+          className="bg-gradient-to-br from-emerald-50 to-teal-50/60 dark:from-emerald-950/60 dark:to-teal-950/40 border border-emerald-200/80 dark:border-emerald-800/70 rounded-2xl p-3 lg:p-3.5 shadow-xs cursor-pointer hover:border-emerald-300 dark:hover:border-emerald-600 active:scale-98 transition flex flex-col justify-between"
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] sm:text-[11px] lg:text-xs font-extrabold text-emerald-700 tracking-tight uppercase whitespace-nowrap truncate">
+            <span className="text-[10px] sm:text-[11px] lg:text-xs font-extrabold text-emerald-700 dark:text-emerald-300 tracking-tight uppercase whitespace-nowrap truncate">
               Đã hoàn thành
             </span>
-            <CheckCircle2 className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           </div>
-          <div className="text-2xl lg:text-3xl font-black text-emerald-800 leading-none my-1.5 tabular-nums">
+          <div className="text-2xl lg:text-3xl font-black text-emerald-800 dark:text-emerald-100 leading-none my-1.5 tabular-nums">
             {stats.completed}
           </div>
-          <div className="text-[10px] lg:text-xs text-emerald-600 font-medium flex items-center justify-between gap-1">
+          <div className="text-[10px] lg:text-xs text-emerald-600 dark:text-emerald-300/85 font-medium flex items-center justify-between gap-1">
             <span className="truncate">Tiến độ: {stats.completionRate.toFixed(1)}%</span>
             <ArrowRight className="w-3 h-3 lg:w-3.5 lg:h-3.5 shrink-0" />
           </div>
@@ -426,45 +426,45 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       </div>
 
       {/* Progress Bar Card (mobile/tablet only — shown in left SidebarNav on lg+) */}
-      <div className="lg:hidden bg-white rounded-2xl p-3 border border-slate-200/80 shadow-xs space-y-1.5">
-        <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800">
+      <div className="lg:hidden bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-1.5">
+        <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
           <div className="flex items-center gap-1.5 min-w-0">
-            <TrendingUp className="w-4 h-4 text-emerald-600 shrink-0" />
+            <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span className="truncate">Tiến độ hoàn thành: {stats.completionRate.toFixed(1)}%</span>
           </div>
-          <span className="text-slate-500 font-medium shrink-0 whitespace-nowrap">
+          <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0 whitespace-nowrap">
             {stats.completed}/{stats.totalReports} kỳ
           </span>
         </div>
-        <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+        <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
           <div
             className="bg-gradient-to-r from-emerald-500 to-teal-500 h-2 rounded-full transition-all duration-500"
             style={{ width: `${Math.min(100, Math.max(0, stats.completionRate))}%` }}
           />
         </div>
-        <div className="flex justify-between text-[11px] text-slate-500 font-medium pt-0.5">
-          <span>Đến hạn ≤ 7 ngày: <strong className="text-amber-700">{stats.upcoming} kỳ</strong></span>
-          <span>Quá hạn: <strong className="text-red-600">{stats.overdue} kỳ</strong></span>
+        <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400 font-medium pt-0.5">
+          <span>Đến hạn ≤ 7 ngày: <strong className="text-amber-700 dark:text-amber-400">{stats.upcoming} kỳ</strong></span>
+          <span>Quá hạn: <strong className="text-red-600 dark:text-rose-400">{stats.overdue} kỳ</strong></span>
         </div>
       </div>
 
       {/* Priority Tasks List */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs sm:text-sm lg:text-base font-extrabold text-red-700 tracking-tight flex items-center gap-1.5 uppercase min-w-0">
-            <AlertTriangle className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-red-600 shrink-0" />
+          <h3 className="text-xs sm:text-sm lg:text-base font-extrabold text-red-700 dark:text-rose-400 tracking-tight flex items-center gap-1.5 uppercase min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-red-600 dark:text-rose-400 shrink-0" />
             <span className="truncate">Ưu tiên (Quá hạn / ≤ 7 ngày)</span>
           </h3>
-          <span className="shrink-0 whitespace-nowrap text-[11px] lg:text-xs font-bold px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200/60 tabular-nums">
+          <span className="shrink-0 whitespace-nowrap text-[11px] lg:text-xs font-bold px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200/60 dark:bg-rose-950/70 dark:text-rose-300 dark:border-rose-800/70 tabular-nums">
             {stats.priorityList.length} việc
           </span>
         </div>
 
         {stats.priorityList.length === 0 ? (
-          <div className="bg-white rounded-2xl p-5 lg:p-8 text-center border border-slate-200/80 text-slate-500 space-y-1.5">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 lg:p-8 text-center border border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 space-y-1.5">
             <CheckCircle2 className="w-7 h-7 lg:w-9 lg:h-9 text-emerald-500 mx-auto" />
-            <p className="text-xs lg:text-sm font-medium text-slate-700">Tuyệt vời! Không có báo cáo nào bị quá hạn hoặc sắp đến hạn trong 7 ngày tới.</p>
-            <p className="text-[11px] lg:text-xs text-slate-400">Bạn có thể kiểm tra danh sách đầy đủ ở tab Báo cáo.</p>
+            <p className="text-xs lg:text-sm font-medium text-slate-700 dark:text-slate-200">Tuyệt vời! Không có báo cáo nào bị quá hạn hoặc sắp đến hạn trong 7 ngày tới.</p>
+            <p className="text-[11px] lg:text-xs text-slate-400 dark:text-slate-500">Bạn có thể kiểm tra danh sách đầy đủ ở tab Báo cáo.</p>
           </div>
         ) : (
           <div className="space-y-2">
@@ -477,10 +477,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   key={item.id}
                   className={`rounded-2xl p-3 lg:px-4 lg:py-2.5 border transition shadow-xs ${
                     isOverdue
-                      ? 'bg-red-50/80 border-red-200'
+                      ? 'bg-red-50/80 border-red-200 dark:bg-red-950/45 dark:border-red-800/70'
                       : isUrgent
-                      ? 'bg-amber-50/80 border-amber-200'
-                      : 'bg-white border-slate-200'
+                      ? 'bg-amber-50/80 border-amber-200 dark:bg-amber-950/45 dark:border-amber-800/70'
+                      : 'bg-white border-slate-200 dark:bg-slate-900 dark:border-slate-700/80'
                   }`}
                 >
                   <div className="flex items-start lg:items-center justify-between gap-2.5 lg:gap-4">
@@ -491,9 +491,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                           text={formatDocCode(item.number, item.symbol)}
                           popupContent={`Ngày ban hành: ${displayDate(item.issued) || 'Chưa rõ'}`}
                           fitWidth
-                          className="text-xs lg:text-[15px] font-bold text-slate-900 hover:text-blue-700 font-mono underline decoration-dotted decoration-slate-400 underline-offset-2 transition-colors"
+                          className="text-xs lg:text-[15px] font-bold text-slate-900 dark:text-slate-100 hover:text-blue-700 dark:hover:text-sky-400 font-mono underline decoration-dotted decoration-slate-400 dark:decoration-slate-500 underline-offset-2 transition-colors"
                         />
-                        <span className="text-[10px] lg:text-xs font-semibold px-1.5 lg:px-2 py-0.5 rounded-md bg-white/85 border border-slate-200 text-slate-600">
+                        <span className="text-[10px] lg:text-xs font-semibold px-1.5 lg:px-2 py-0.5 rounded-md bg-white/85 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
                           {item.kind}
                         </span>
                         <span
@@ -502,34 +502,34 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                               ? 'bg-red-600 text-white'
                               : isUrgent
                               ? 'bg-amber-500 text-white'
-                              : 'bg-slate-200 text-slate-800'
+                              : 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-200'
                           }`}
                         >
                           {item.countLabel}
                         </span>
-                        <div className="hidden lg:flex items-center gap-2 text-[13px] text-slate-500 font-medium min-w-0 ml-1">
+                        <div className="hidden lg:flex items-center gap-2 text-[13px] text-slate-500 dark:text-slate-400 font-medium min-w-0 ml-1">
                           <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
                             <CalendarDays className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            Hạn: <strong className="text-slate-800">{item.displayDue}</strong>
+                            Hạn: <strong className="text-slate-800 dark:text-slate-200">{item.displayDue}</strong>
                           </span>
-                          <span className="text-slate-300">•</span>
-                          <span className="text-slate-700 font-semibold truncate">{item.agency}</span>
+                          <span className="text-slate-300 dark:text-slate-600">•</span>
+                          <span className="text-slate-700 dark:text-slate-200 font-semibold truncate">{item.agency}</span>
                         </div>
                       </div>
 
                       <FullTextPopover
                         text={item.summary}
-                        className="text-xs lg:text-[14.5px] text-slate-700 font-medium line-clamp-2 leading-snug"
+                        className="text-xs lg:text-[14.5px] text-slate-700 dark:text-slate-200 font-medium line-clamp-2 leading-snug"
                       />
 
                       {/* Mobile/tablet deadline & agency row */}
-                      <div className="flex lg:hidden flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 font-medium pt-0.5">
+                      <div className="flex lg:hidden flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium pt-0.5">
                         <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
                           <CalendarDays className="w-3 h-3 text-slate-400 shrink-0" />
-                          Hạn: <strong className="text-slate-700">{item.displayDue}</strong>
+                          Hạn: <strong className="text-slate-700 dark:text-slate-200">{item.displayDue}</strong>
                         </span>
-                        <span className="text-slate-300">•</span>
-                        <span className="text-slate-600 font-semibold break-words min-w-0">{item.agency}</span>
+                        <span className="text-slate-300 dark:text-slate-600">•</span>
+                        <span className="text-slate-600 dark:text-slate-300 font-semibold break-words min-w-0">{item.agency}</span>
                       </div>
                     </div>
 
@@ -544,7 +544,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       {Boolean(item.completed_date) && (
                         <button
                           onClick={() => onOpenReportResult(item.id)}
-                          className="w-full lg:w-auto text-[10px] lg:text-xs font-medium px-2 py-1 lg:py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition whitespace-nowrap cursor-pointer"
+                          className="w-full lg:w-auto text-[10px] lg:text-xs font-medium px-2 py-1 lg:py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition whitespace-nowrap cursor-pointer"
                         >
                           Kết quả...
                         </button>
@@ -554,7 +554,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                           const targetDoc = documents.find((d) => d.id === item.document_id);
                           if (targetDoc) onEditDocument(targetDoc);
                         }}
-                        className="p-1.5 lg:p-2 rounded-lg bg-white/85 border border-slate-200 text-slate-600 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 transition active:scale-95 cursor-pointer"
+                        className="p-1.5 lg:p-2 rounded-lg bg-white/85 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 dark:hover:bg-blue-950/60 dark:hover:text-sky-300 dark:hover:border-blue-800 transition active:scale-95 cursor-pointer"
                         title="Chỉnh sửa văn bản"
                         aria-label="Chỉnh sửa văn bản"
                       >

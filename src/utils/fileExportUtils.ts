@@ -260,7 +260,7 @@ function promptCreateMissingQlvbFolderModal(): Promise<any | null> {
     overlay.className =
       'fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs animate-fadeIn';
     overlay.innerHTML = `
-      <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border-2 border-emerald-500 overflow-hidden text-slate-800">
+      <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl shadow-2xl border-2 border-emerald-500 overflow-hidden text-slate-800 dark:text-slate-100">
         <div class="bg-gradient-to-r from-emerald-700 to-teal-700 text-white px-4 py-3.5 flex items-center justify-between">
           <div class="flex items-center gap-2.5">
             <span class="text-lg">📁</span>
@@ -273,19 +273,19 @@ function promptCreateMissingQlvbFolderModal(): Promise<any | null> {
         </div>
 
         <div class="p-4 space-y-3 text-xs leading-relaxed">
-          <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 space-y-1.5">
-            <div class="font-bold text-emerald-900">Đã tự động chép sẵn tên thư mục: <code class="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-mono font-bold">QLVB_PRO</code></div>
-            <ol class="list-decimal list-inside space-y-1 text-[11px] text-slate-700">
+          <div class="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-emerald-950 dark:text-emerald-100 space-y-1.5">
+            <div class="font-bold text-emerald-900 dark:text-emerald-300">Đã tự động chép sẵn tên thư mục: <code class="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-mono font-bold">QLVB_PRO</code></div>
+            <ol class="list-decimal list-inside space-y-1 text-[11px] text-slate-700 dark:text-slate-300">
               <li>Bấm nút <strong>"Tạo & Chọn thư mục QLVB_PRO"</strong> bên dưới.</li>
               <li>Trong cửa sổ <strong>Downloads</strong> hiện ra: Bấm <strong>New folder</strong> &rarr; Nhấn <strong>Ctrl + V</strong> (để dán tên <code>QLVB_PRO</code>) &rarr; Nhấn <strong>Enter</strong>.</li>
               <li>Bấm <strong>Select Folder (Chọn thư mục)</strong> để lưu ngay bản sao lưu vào <code>QLVB_PRO</code>.</li>
             </ol>
           </div>
 
-          <div id="k02-folder-modal-err" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold"></div>
+          <div id="k02-folder-modal-err" class="hidden p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 text-[11px] font-semibold"></div>
 
           <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-1">
-            <button type="button" id="k02-folder-modal-cancel" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
+            <button type="button" id="k02-folder-modal-cancel" class="px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition">
               Hủy bỏ
             </button>
             <button type="button" id="k02-folder-modal-pick" class="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition active:scale-95">

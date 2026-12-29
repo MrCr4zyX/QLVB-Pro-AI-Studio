@@ -141,7 +141,7 @@ export const QuickScanFab: React.FC<QuickScanFabProps> = ({
           onClick={() => setMenuOpen((prev) => !prev)}
           aria-expanded={menuOpen}
           aria-haspopup="menu"
-          className={`relative z-50 ${buttonSizeClass} rounded-full bg-gradient-to-br from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:from-amber-700 active:to-orange-700 text-white flex items-center justify-center active:scale-95 transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ring-4 ring-white/90`}
+          className={`relative z-50 ${buttonSizeClass} rounded-full bg-gradient-to-br from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:from-amber-700 active:to-orange-700 text-white flex items-center justify-center active:scale-95 transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ring-4 ring-white/90 dark:ring-slate-950/90`}
           aria-label={menuOpen ? 'Đóng menu quét văn bản' : 'Quét văn bản (Chụp ảnh hoặc chọn thư viện)'}
           title="Quét văn bản (Chụp ảnh / Chọn từ thư viện)"
         >

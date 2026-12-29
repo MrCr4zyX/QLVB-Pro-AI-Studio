@@ -119,7 +119,7 @@ export const InstallApkModal: React.FC<InstallApkModalProps> = ({ isOpen, onClos
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-xs animate-fadeIn">
-      <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -151,12 +151,12 @@ export const InstallApkModal: React.FC<InstallApkModalProps> = ({ isOpen, onClos
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 overflow-y-auto space-y-4 text-xs text-slate-700">
+        <div className="p-4 overflow-y-auto space-y-4 text-xs text-slate-700 dark:text-slate-200">
           {/* Direct APK Download Card */}
-          <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 to-teal-50 border-2 border-emerald-300 text-slate-800 space-y-3 shadow-xs">
+          <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/55 dark:to-teal-950/45 border-2 border-emerald-300 dark:border-emerald-800/80 text-slate-800 dark:text-slate-100 space-y-3 shadow-xs">
             <div className="flex items-center justify-between">
-              <span className="font-bold flex items-center gap-1.5 text-emerald-900 text-xs">
-                <FileDown className="w-4 h-4 text-emerald-700" />
+              <span className="font-bold flex items-center gap-1.5 text-emerald-900 dark:text-emerald-300 text-xs">
+                <FileDown className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 <span>TỆP TIN CÀI ĐẶT APK v20.3 (CHUẨN CHỮ KÝ ANDROID)</span>
               </span>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white uppercase tracking-wider">
@@ -164,7 +164,7 @@ export const InstallApkModal: React.FC<InstallApkModalProps> = ({ isOpen, onClos
               </span>
             </div>
 
-            <p className="text-[11px] text-emerald-950/85 leading-relaxed">
+            <p className="text-[11px] text-emerald-950/85 dark:text-emerald-200/85 leading-relaxed">
               Tệp <code>k02_mobile_qlvb_20.3.apk</code> (Phiên bản v20.3) tích hợp quét văn bản AI trực tuyến + OCR trên máy, tự động lưu tệp vào thư mục <code>Download/QLVB_PRO</code> và ký chuẩn chứng thực Android (V1 + V2 + V3).
             </p>
 
@@ -179,19 +179,19 @@ export const InstallApkModal: React.FC<InstallApkModalProps> = ({ isOpen, onClos
             </button>
 
             {downloadMsg && (
-              <div className="text-[11px] text-emerald-850 font-bold text-center bg-emerald-100/70 p-1.5 rounded-lg">
+              <div className="text-[11px] text-emerald-800 dark:text-emerald-200 font-bold text-center bg-emerald-100/70 dark:bg-emerald-950/70 p-1.5 rounded-lg">
                 ✓ {downloadMsg}
               </div>
             )}
 
             {/* Google Drive 1-Click Upload and Link generation */}
-            <div className="p-3 bg-white/95 rounded-xl border border-blue-200 space-y-2">
+            <div className="p-3 bg-white/95 dark:bg-slate-900/90 rounded-xl border border-blue-200 dark:border-blue-800/70 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-blue-900 flex items-center gap-1.5">
-                  <Cloud className="w-3.5 h-3.5 text-blue-600" />
+                <span className="text-[11px] font-bold text-blue-900 dark:text-sky-300 flex items-center gap-1.5">
+                  <Cloud className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
                   <span>LƯU TRỮ VĨNH VIỄN TRÊN GOOGLE DRIVE:</span>
                 </span>
-                <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">
+                <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 dark:text-sky-300 dark:bg-blue-950/75 px-2 py-0.5 rounded-full">
                   Khuyên dùng
                 </span>
               </div>
@@ -206,14 +206,14 @@ export const InstallApkModal: React.FC<InstallApkModalProps> = ({ isOpen, onClos
               </button>
 
               {driveStatusMsg && (
-                <div className="text-[11px] font-bold text-center text-blue-800 bg-blue-50 p-1.5 rounded-lg border border-blue-100">
+                <div className="text-[11px] font-bold text-center text-blue-800 dark:text-sky-200 bg-blue-50 dark:bg-blue-950/60 p-1.5 rounded-lg border border-blue-100 dark:border-blue-800/70">
                   {driveStatusMsg}
                 </div>
               )}
 
               {driveLink && (
-                <div className="p-2 bg-blue-50/80 rounded-lg border border-blue-200 flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-mono text-blue-900 truncate flex-1">
+                <div className="p-2 bg-blue-50/80 dark:bg-blue-950/60 rounded-lg border border-blue-200 dark:border-blue-800/70 flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono text-blue-900 dark:text-sky-200 truncate flex-1">
                     {driveLink}
                   </span>
                   <a
@@ -233,39 +233,39 @@ export const InstallApkModal: React.FC<InstallApkModalProps> = ({ isOpen, onClos
             <div className="flex items-center gap-2 pt-1">
               <button
                 onClick={() => setShowQr(!showQr)}
-                className="flex-1 py-2 px-3 rounded-lg bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/60 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition"
+                className="flex-1 py-2 px-3 rounded-lg bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/60 dark:hover:bg-slate-700 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition"
               >
-                <QrCode className="w-3.5 h-3.5 text-indigo-600" />
+                <QrCode className="w-3.5 h-3.5 text-indigo-600 dark:text-sky-400" />
                 <span>{showQr ? 'Ẩn mã QR' : 'Hiện mã QR quét điện thoại'}</span>
               </button>
 
               <button
                 onClick={handleCopyApkLink}
-                className="py-2 px-3 rounded-lg bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/60 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition"
+                className="py-2 px-3 rounded-lg bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/60 dark:hover:bg-slate-700 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition"
               >
-                {copied ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-600" />}
+                {copied ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />}
                 <span>{copied ? 'Đã chép' : 'Sao chép liên kết'}</span>
               </button>
             </div>
 
             {/* QR Code display */}
             {showQr && (
-              <div className="p-3 bg-white rounded-xl border border-emerald-200 flex flex-col items-center gap-2 animate-fadeIn">
-                <span className="text-[11px] text-slate-600 font-medium text-center">
+              <div className="p-3 bg-white dark:bg-slate-800 rounded-xl border border-emerald-200 dark:border-emerald-800/70 flex flex-col items-center gap-2 animate-fadeIn">
+                <span className="text-[11px] text-slate-600 dark:text-slate-300 font-medium text-center">
                   Dùng camera điện thoại hoặc Zalo quét mã để mở ứng dụng và tải tệp về:
                 </span>
                 <img
                   src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(driveLink || window.location.href)}`}
                   alt="QR Code tải APK"
-                  className="w-36 h-36 rounded-lg border border-slate-200 shadow-xs"
+                  className="w-36 h-36 rounded-lg border border-slate-200 dark:border-slate-700 bg-white p-1 shadow-xs"
                 />
               </div>
             )}
 
             {/* Instructions */}
-            <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-200/80 text-[11px] text-slate-600 space-y-1">
-              <span className="font-bold text-slate-800 flex items-center gap-1">
-                <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <div className="bg-white/90 dark:bg-slate-900/90 rounded-xl p-2.5 border border-emerald-200/80 dark:border-emerald-800/60 text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+              <span className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1">
+                <Info className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
                 <span>Cách cài đặt file APK trên điện thoại:</span>
               </span>
               <ol className="list-decimal list-inside space-y-0.5 pl-0.5 leading-relaxed text-[11px]">
@@ -277,9 +277,9 @@ export const InstallApkModal: React.FC<InstallApkModalProps> = ({ isOpen, onClos
           </div>
 
           {/* WebAPK Option */}
-          <div className="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 text-blue-950 space-y-2">
+          <div className="p-3.5 rounded-2xl bg-blue-50/80 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/70 text-blue-950 dark:text-sky-100 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="font-bold flex items-center gap-1.5 text-blue-900">
+              <span className="font-bold flex items-center gap-1.5 text-blue-900 dark:text-sky-200">
                 <Sparkles className="w-4 h-4 text-amber-500" />
                 <span>Hoặc cài trực tiếp qua Chrome (WebAPK)</span>
               </span>
@@ -287,7 +287,7 @@ export const InstallApkModal: React.FC<InstallApkModalProps> = ({ isOpen, onClos
                 Không cần tải file
               </span>
             </div>
-            <p className="text-[11px] text-blue-900/80 leading-relaxed">
+            <p className="text-[11px] text-blue-900/80 dark:text-sky-200/85 leading-relaxed">
               Mở trang web này bằng Chrome/Samsung Internet trên điện thoại, bấm menu <strong>3 dấu chấm (⋮)</strong> → Chọn <strong>"Cài đặt ứng dụng"</strong> để điện thoại tạo ứng dụng QLVB PRO.
             </p>
 
@@ -305,10 +305,10 @@ export const InstallApkModal: React.FC<InstallApkModalProps> = ({ isOpen, onClos
         </div>
 
         {/* Modal Footer */}
-        <div className="p-3 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
+        <div className="p-3 bg-slate-50 dark:bg-slate-800/85 border-t border-slate-200 dark:border-slate-700 flex justify-end shrink-0">
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs transition"
+            className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-100 font-bold text-xs transition"
           >
             Đóng
           </button>

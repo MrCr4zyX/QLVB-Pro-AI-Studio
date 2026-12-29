@@ -27,7 +27,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
   return (
     <nav
-      className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg select-none"
+      className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 shadow-lg select-none"
       style={{ paddingBottom: 'max(6px, env(safe-area-inset-bottom, 0px))' }}
     >
       <div className="max-w-xl mx-auto grid grid-cols-4 items-center px-1.5 pt-1 pb-0.5">
@@ -42,13 +42,13 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               onClick={() => onSelectTab(tab.id)}
               className={`min-h-[48px] flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-colors relative ${
                 isActive
-                  ? 'text-blue-700 font-bold'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? 'text-blue-700 dark:text-sky-400 font-bold'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
               <div
                 className={`flex items-center justify-center w-11 h-7 rounded-full transition-colors relative ${
-                  isActive ? 'bg-blue-100 text-blue-700' : 'text-slate-500'
+                  isActive ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/85 dark:text-sky-300' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 <Icon className="w-[18px] h-[18px]" strokeWidth={isActive ? 2.4 : 1.9} />
@@ -60,7 +60,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               </div>
               <span
                 className={`text-[11px] mt-0.5 tracking-tight whitespace-nowrap leading-tight ${
-                  isActive ? 'text-blue-700 font-bold' : 'text-slate-500 font-medium'
+                  isActive ? 'text-blue-700 dark:text-sky-300 font-bold' : 'text-slate-500 dark:text-slate-400 font-medium'
                 }`}
               >
                 {tab.label}

@@ -64,10 +64,10 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
   return (
     <>
       {/* Manual 2-Step Excel File Box */}
-      <div className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs space-y-4">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 border border-slate-200/80 dark:border-slate-700/80 shadow-xs space-y-4">
         {/* Step 1: Import */}
         <div className="space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-tight">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-tight">
             <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] shrink-0">
               1
             </div>
@@ -75,7 +75,7 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
           </div>
 
           <div className="space-y-2.5">
-            <label className="flex items-start gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+            <label className="flex items-start gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={overwriteMode}
@@ -106,11 +106,11 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
           </div>
         </div>
 
-        <hr className="border-slate-100" />
+        <hr className="border-slate-100 dark:border-slate-800" />
 
         {/* Step 2: Export */}
         <div className="space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-tight">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-tight">
             <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] shrink-0">
               2
             </div>
@@ -118,9 +118,9 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
           </div>
 
           <div className="space-y-2.5">
-            <p className="text-xs text-slate-500 leading-relaxed break-words">
-              Xuất toàn bộ {documentsCount} văn bản và {reportsCount} kỳ báo cáo ra file Excel đủ 10 sheet (9 bảng chuẩn PC + <code>TU_DIEN_OCR</code>, tự động gắn tiền tố thời gian{' '}
-              <code>YYYYMMDD_HHmmss_documents.xlsx</code>) để lưu trữ hoặc nhập vào phần mềm PC / máy khác.
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed break-words">
+              Xuất toàn bộ {documentsCount} văn bản và {reportsCount} kỳ báo cáo ra file Excel đủ 10 sheet (9 bảng chuẩn PC + <code className="dark:text-sky-300">TU_DIEN_OCR</code>, tự động gắn tiền tố thời gian{' '}
+              <code className="dark:text-sky-300">YYYYMMDD_HHmmss_documents.xlsx</code>) để lưu trữ hoặc nhập vào phần mềm PC / máy khác.
             </p>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -138,8 +138,8 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
                   onClick={onPickPcQlvbFolder}
                   className={`w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-bold transition active:scale-95 ${
                     qlvbFolderReady
-                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
-                      : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-400 animate-pulse'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
+                      : 'bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-900 dark:text-amber-200 border-amber-400 dark:border-amber-600 animate-pulse'
                   }`}
                 >
                   <span>
@@ -155,14 +155,14 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
               <div
                 className={`p-2.5 rounded-xl border text-xs flex items-start gap-2 animate-fadeIn overflow-hidden ${
                   importStatus.type === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200'
                 }`}
               >
                 {importStatus.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 ) : (
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                 )}
                 <span className="flex-1 min-w-0 font-semibold text-[11px] leading-snug break-words break-all [overflow-wrap:anywhere] whitespace-pre-line">
                   {importStatus.message}
@@ -174,14 +174,14 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
       </div>
 
       {/* Collapsible Backup & Sample Data Card */}
-      <div className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 border border-slate-200/80 dark:border-slate-700/80 shadow-xs">
         <button
           type="button"
           onClick={() => setShowFallbackBackup((prev) => !prev)}
-          className="w-full flex items-center justify-between gap-2 text-left text-xs font-bold text-slate-800 hover:text-indigo-700 transition uppercase"
+          className="w-full flex items-center justify-between gap-2 text-left text-xs font-bold text-slate-800 dark:text-slate-100 hover:text-indigo-700 dark:hover:text-sky-400 transition uppercase"
         >
           <span className="flex items-center gap-1.5 min-w-0">
-            <Database className="w-4 h-4 text-indigo-600 shrink-0" />
+            <Database className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
             <span className="truncate">Sao lưu dự phòng &amp; Khôi phục (.json / Dữ liệu mẫu)</span>
           </span>
           {showFallbackBackup ? (
@@ -192,18 +192,18 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
         </button>
 
         {showFallbackBackup && (
-          <div className="mt-3 pt-3 border-t border-slate-100 space-y-3">
+          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {/* JSON Export */}
               <button
                 onClick={onExportJSON}
-                className="p-3 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-left space-y-1 transition active:scale-98"
+                className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-left space-y-1 transition active:scale-98"
               >
-                <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
-                  <FileDown className="w-4 h-4 text-blue-600" />
+                <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100 text-xs">
+                  <FileDown className="w-4 h-4 text-blue-600 dark:text-sky-400" />
                   <span>Sao lưu toàn bộ</span>
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
                   Tải file sao lưu .json về máy
                 </div>
               </button>
@@ -218,13 +218,13 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
               />
               <button
                 onClick={() => jsonInputRef.current?.click()}
-                className="p-3 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-left space-y-1 transition active:scale-98"
+                className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-left space-y-1 transition active:scale-98"
               >
-                <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
-                  <FileUp className="w-4 h-4 text-emerald-600" />
+                <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100 text-xs">
+                  <FileUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   <span>Khôi phục dữ liệu</span>
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
                   Nạp lại từ file sao lưu .json
                 </div>
               </button>
@@ -232,13 +232,13 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
               {/* Reset to sample */}
               <button
                 onClick={onResetSampleData}
-                className="p-3 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-left space-y-1 transition active:scale-98"
+                className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-left space-y-1 transition active:scale-98"
               >
-                <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
-                  <RotateCcw className="w-4 h-4 text-amber-600" />
+                <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100 text-xs">
+                  <RotateCcw className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                   <span>Nạp dữ liệu mẫu</span>
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
                   Mẫu TEST văn bản hành chính
                 </div>
               </button>
@@ -248,14 +248,14 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
               <div
                 className={`p-2.5 rounded-xl border text-xs flex items-start gap-2 animate-fadeIn overflow-hidden ${
                   importStatus.type === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200'
                 }`}
               >
                 {importStatus.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 ) : (
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                 )}
                 <span className="flex-1 min-w-0 font-semibold text-[11px] leading-snug break-words break-all [overflow-wrap:anywhere] whitespace-pre-line">
                   {importStatus.message}
@@ -267,16 +267,16 @@ export const LocalBackupSection: React.FC<LocalBackupSectionProps> = ({
       </div>
 
       {/* Guide Card */}
-      <div className="bg-blue-50/70 rounded-3xl p-4 border border-blue-200 text-xs text-blue-900 space-y-1.5 leading-relaxed">
-        <div className="flex items-center gap-1.5 font-bold">
-          <HelpCircle className="w-4 h-4 text-blue-600" />
+      <div className="bg-blue-50/70 dark:bg-slate-900 rounded-3xl p-4 border border-blue-200 dark:border-blue-900/70 text-xs text-blue-900 dark:text-slate-200 space-y-1.5 leading-relaxed">
+        <div className="flex items-center gap-1.5 font-bold dark:text-sky-300">
+          <HelpCircle className="w-4 h-4 text-blue-600 dark:text-sky-400" />
           <span>Hướng dẫn đồng bộ dữ liệu giữa Google Drive, PC và QLVB PRO:</span>
         </div>
-        <ul className="list-disc list-inside space-y-1 text-[11px] text-blue-800/90 pl-1">
+        <ul className="list-disc list-inside space-y-1 text-[11px] text-blue-800/90 dark:text-slate-300 pl-1">
           <li>
             <strong>Đồng bộ Google Drive:</strong> Khi bấm <em>"Sao lưu lên Google Drive"</em>, hệ thống tự động tìm hoặc tạo thư mục{' '}
-            <code>Backup_QLVB_Pro</code> trên Google Drive và lưu trữ file Excel với tên định dạng{' '}
-            <code>YYYYMMDD_HHmmss_documents.xlsx</code>.
+            <code className="dark:text-sky-300">Backup_QLVB_Pro</code> trên Google Drive và lưu trữ file Excel với tên định dạng{' '}
+            <code className="dark:text-sky-300">YYYYMMDD_HHmmss_documents.xlsx</code>.
           </li>
           <li>
             <strong>Khôi phục từ Drive:</strong> Bạn có thể xem nhanh danh sách 2 bản sao lưu gần nhất, bấm{' '}

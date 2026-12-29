@@ -59,36 +59,36 @@ export const DesktopAppCard: React.FC = () => {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+    <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-sky-300 dark:border-sky-500/60 shadow-xs overflow-hidden">
       <button
         type="button"
         onClick={() => setIsExpanded((prev) => !prev)}
         aria-expanded={isExpanded}
-        className={`w-full p-4 flex items-center justify-between gap-3 bg-gradient-to-r from-slate-900 to-blue-950 hover:from-slate-800 hover:to-blue-900 text-white text-left cursor-pointer transition-colors ${
-          isExpanded ? 'border-b border-slate-100' : ''
+        className={`w-full p-4 flex items-center justify-between gap-3 bg-white dark:bg-slate-900 hover:bg-sky-50/50 dark:hover:bg-slate-800/80 text-slate-800 dark:text-slate-100 text-left cursor-pointer transition-colors ${
+          isExpanded ? 'border-b border-sky-100 dark:border-slate-700/80' : ''
         }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
-            <Monitor className="w-5 h-5 text-sky-300" />
+          <div className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-700/70 flex items-center justify-center shrink-0">
+            <Monitor className="w-5 h-5 text-blue-600 dark:text-sky-400" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-sm font-bold tracking-tight truncate">
+            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100 tracking-tight truncate">
               Ứng dụng Desktop PC (Tiết kiệm RAM & Chạy nền)
             </h3>
-            <p className="text-[11px] text-sky-200/80 font-medium truncate">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
               Tauri WebView2 + nhân Rust chạy ngầm nhận hạn báo cáo & khởi động cùng Windows
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+          <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/70">
             Portable EXE
           </span>
           {isExpanded ? (
-            <ChevronUp className="w-4 h-4 text-sky-200/80" />
+            <ChevronUp className="w-4 h-4 text-sky-600 dark:text-sky-400" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-sky-200/80" />
+            <ChevronDown className="w-4 h-4 text-sky-600 dark:text-sky-400" />
           )}
         </div>
       </button>
@@ -96,14 +96,14 @@ export const DesktopAppCard: React.FC = () => {
       {isExpanded && (
       <div className="p-4 space-y-3">
         {/* Toggle 1: Close to Tray */}
-        <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-200 hover:bg-blue-50/30 cursor-pointer transition-colors">
+        <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-blue-200 dark:hover:border-blue-700 hover:bg-blue-50/30 dark:hover:bg-slate-800/60 cursor-pointer transition-colors">
           <div className="flex items-start gap-2.5">
-            <Minimize2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+            <Minimize2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
             <div>
-              <div className="text-xs font-bold text-slate-800">
+              <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
                 Thu nhỏ xuống khay hệ thống khi bấm đóng (×)
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Thay vì thoát hẳn, ứng dụng tiếp tục chạy ngầm bên cạnh đồng hồ Windows (bấm chuột phải icon để thoát hẳn).
               </div>
             </div>
@@ -123,14 +123,14 @@ export const DesktopAppCard: React.FC = () => {
         </label>
 
         {/* Toggle 2: Unload WebView2 when hidden */}
-        <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50/70 cursor-pointer transition-colors">
+        <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/30 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/50 cursor-pointer transition-colors">
           <div className="flex items-start gap-2.5">
-            <Cpu className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <Cpu className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
             <div>
-              <div className="text-xs font-bold text-emerald-950">
+              <div className="text-xs font-bold text-emerald-950 dark:text-emerald-200">
                 Giải phóng WebView2 khi chạy nền (Siêu tiết kiệm RAM ~10 MB)
               </div>
-              <div className="text-[11px] text-emerald-800/80 mt-0.5">
+              <div className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 mt-0.5">
                 Khi thu gọn xuống khay, tiến trình trình duyệt WebView2 sẽ đóng hoàn toàn để trả lại ~180 MB RAM cho máy tính; chỉ còn nhân Rust ~10 MB canh hạn và gửi thông báo. Bấm icon khay sẽ mở lại tức thì.
               </div>
             </div>
@@ -152,14 +152,14 @@ export const DesktopAppCard: React.FC = () => {
         </label>
 
         {/* Toggle 3: Autostart with Windows */}
-        <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-200 hover:bg-blue-50/30 cursor-pointer transition-colors">
+        <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-blue-200 dark:hover:border-blue-700 hover:bg-blue-50/30 dark:hover:bg-slate-800/60 cursor-pointer transition-colors">
           <div className="flex items-start gap-2.5">
-            <Power className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+            <Power className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
             <div>
-              <div className="text-xs font-bold text-slate-800">
+              <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
                 Khởi động cùng Windows (chế độ nền nhẹ)
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Tự chạy ở khay hệ thống khi mở máy (không bật cửa sổ nặng, không tốn RAM khởi động).
               </div>
             </div>
@@ -181,14 +181,14 @@ export const DesktopAppCard: React.FC = () => {
         </label>
 
         {/* Toggle 4: Native Windows Toast */}
-        <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-200 hover:bg-blue-50/30 cursor-pointer transition-colors">
+        <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-blue-200 dark:hover:border-blue-700 hover:bg-blue-50/30 dark:hover:bg-slate-800/60 cursor-pointer transition-colors">
           <div className="flex items-start gap-2.5">
-            <BellRing className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <BellRing className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <div className="text-xs font-bold text-slate-800">
+              <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
                 Thông báo Windows Toast định kỳ (09:00, 14:00 & Thứ 2 sao lưu)
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Nhân Rust tự nhắc việc đến hạn / quá hạn và lịch sao lưu ngay cả khi WebView2 đã giải phóng RAM.
               </div>
             </div>
@@ -208,14 +208,14 @@ export const DesktopAppCard: React.FC = () => {
         </label>
 
         {/* Toggle 4b: Startup / Windows login reminder */}
-        <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-200 hover:bg-blue-50/30 cursor-pointer transition-colors">
+        <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-blue-200 dark:hover:border-blue-700 hover:bg-blue-50/30 dark:hover:bg-slate-800/60 cursor-pointer transition-colors">
           <div className="flex items-start gap-2.5">
-            <BellRing className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+            <BellRing className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
             <div>
-              <div className="text-xs font-bold text-slate-800">
+              <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
                 Nhắc kiểm tra mỗi lần mở ứng dụng / đăng nhập máy tính
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Tự hiện thông báo tóm tắt hạn báo cáo (hoặc nhắc kiểm tra lịch hôm nay) sau khi mở app hoặc đăng nhập Windows.
               </div>
             </div>
@@ -237,7 +237,7 @@ export const DesktopAppCard: React.FC = () => {
         </label>
 
         {/* Toggle 5: Background Google Sheets polling */}
-        <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60">
           <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-[220px]">
             <input
               type="checkbox"
@@ -253,8 +253,8 @@ export const DesktopAppCard: React.FC = () => {
               }
               className="w-4 h-4 accent-blue-600 rounded cursor-pointer shrink-0"
             />
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-              <RefreshCw className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+              <RefreshCw className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
               <span>Nhân Rust tự kiểm tra Google Sheets khi ẩn</span>
             </div>
           </label>
@@ -264,7 +264,7 @@ export const DesktopAppCard: React.FC = () => {
             onChange={(e) =>
               void applyPatch({ bgSyncIntervalMin: Number(e.target.value) || 15 })
             }
-            className="text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-blue-500 disabled:opacity-50"
+            className="text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 outline-none focus:border-blue-500 disabled:opacity-50"
           >
             <option value={5}>Mỗi 5 phút</option>
             <option value={10}>Mỗi 10 phút</option>
@@ -280,7 +280,7 @@ export const DesktopAppCard: React.FC = () => {
           <button
             type="button"
             onClick={() => void handleTestToast()}
-            className="px-3.5 py-2 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800/70 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <BellRing className="w-3.5 h-3.5" />
             Gửi thông báo Windows thử
@@ -288,7 +288,7 @@ export const DesktopAppCard: React.FC = () => {
           <button
             type="button"
             onClick={() => void hideDesktopWindowToTray()}
-            className="px-3.5 py-2 rounded-xl bg-slate-900 text-white hover:bg-slate-800 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Minimize2 className="w-3.5 h-3.5" />
             Thu gọn xuống khay ngay (Tiết kiệm RAM)

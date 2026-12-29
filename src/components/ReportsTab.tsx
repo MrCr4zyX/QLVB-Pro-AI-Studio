@@ -102,19 +102,19 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
   return (
     <div className="pb-24 lg:pb-6 pt-3 lg:pt-3.5 px-3.5 lg:px-5 w-full space-y-3">
       {/* Search Bar */}
-      <div className="bg-white rounded-2xl p-2.5 lg:px-3.5 border border-slate-200/90 shadow-xs flex items-center gap-2">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-2.5 lg:px-3.5 border border-slate-200/90 dark:border-slate-700/80 shadow-xs flex items-center gap-2">
         <Search className="w-4 h-4 lg:w-[18px] lg:h-[18px] text-slate-400 shrink-0 ml-1" />
         <input
           type="text"
           placeholder="Tìm kỳ báo cáo theo số, trích yếu, loại báo cáo..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full text-xs lg:text-sm text-slate-800 placeholder-slate-400 outline-none bg-transparent"
+          className="w-full text-xs lg:text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none bg-transparent"
         />
         {searchTerm && (
           <button
             onClick={() => setSearchTerm('')}
-            className="p-1 rounded-full text-slate-400 hover:text-slate-600 cursor-pointer"
+            className="p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
           </button>
@@ -132,7 +132,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               className={`px-3 lg:px-3.5 py-1.5 rounded-xl font-medium shrink-0 transition cursor-pointer ${
                 isActive
                   ? 'bg-blue-600 text-white font-bold shadow-xs'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700/80 dark:text-slate-300 dark:hover:bg-slate-800'
               }`}
             >
               {opt}
@@ -142,14 +142,14 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
       </div>
 
       {/* Summary line */}
-      <div className="flex items-center justify-between text-xs lg:text-[13px] px-1 text-slate-500 font-medium">
+      <div className="flex items-center justify-between text-xs lg:text-[13px] px-1 text-slate-500 dark:text-slate-400 font-medium">
         <span>
-          Hiển thị <strong className="text-slate-800">{filteredReports.length}</strong> / {scopedTotal} kỳ báo cáo
+          Hiển thị <strong className="text-slate-800 dark:text-slate-100">{filteredReports.length}</strong> / {scopedTotal} kỳ báo cáo
         </span>
         {statusFilter !== 'Tất cả' && (
           <button
             onClick={() => setStatusFilter('Tất cả')}
-            className="text-blue-600 hover:underline cursor-pointer"
+            className="text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
           >
             Bỏ lọc trạng thái
           </button>
@@ -159,9 +159,9 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
       {/* Reports List */}
       <div className="space-y-2.5">
         {filteredReports.length === 0 ? (
-          <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 text-slate-400 space-y-2">
-            <Clock className="w-10 h-10 mx-auto text-slate-300" />
-            <p className="text-sm font-medium text-slate-600">Không có kỳ báo cáo nào trong bộ lọc này</p>
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 text-center border border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 space-y-2">
+            <Clock className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+            <p className="text-sm font-medium text-slate-600 dark:text-slate-300">Không có kỳ báo cáo nào trong bộ lọc này</p>
             <p className="text-xs">Thử chuyển sang "Tất cả" hoặc thay đổi từ khóa</p>
           </div>
         ) : (
@@ -173,10 +173,10 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
             const tagBadge = {
               overdue: 'bg-red-600 text-white',
               urgent: 'bg-amber-500 text-white',
-              orange: 'bg-orange-100 text-orange-800 border border-orange-300',
-              yellow: 'bg-yellow-100 text-yellow-800 border border-yellow-300',
-              normal: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
-              done: 'bg-teal-100 text-teal-800 border border-teal-200',
+              orange: 'bg-orange-100 text-orange-800 border border-orange-300 dark:bg-orange-950/70 dark:text-orange-300 dark:border-orange-800/70',
+              yellow: 'bg-yellow-100 text-yellow-800 border border-yellow-300 dark:bg-yellow-950/70 dark:text-yellow-300 dark:border-yellow-800/70',
+              normal: 'bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800/70',
+              done: 'bg-teal-100 text-teal-800 border border-teal-200 dark:bg-teal-950/70 dark:text-teal-300 dark:border-teal-800/70',
             }[report.tag];
 
             return (
@@ -184,12 +184,12 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                 key={report.id}
                 className={`rounded-2xl p-3.5 lg:px-4 lg:py-2.5 border transition shadow-xs ${
                   isDone
-                    ? 'bg-slate-50/70 border-slate-200 opacity-90'
+                    ? 'bg-slate-50/70 border-slate-200 opacity-90 dark:bg-slate-900/65 dark:border-slate-800'
                     : isOverdue
-                    ? 'bg-red-50/60 border-red-200'
+                    ? 'bg-red-50/60 border-red-200 dark:bg-red-950/45 dark:border-red-800/70'
                     : isUrgent
-                    ? 'bg-amber-50/60 border-amber-200'
-                    : 'bg-white border-slate-200'
+                    ? 'bg-amber-50/60 border-amber-200 dark:bg-amber-950/45 dark:border-amber-800/70'
+                    : 'bg-white border-slate-200 dark:bg-slate-900 dark:border-slate-700/80'
                 }`}
               >
                 <div className="flex items-start lg:items-center justify-between gap-2.5 lg:gap-4">
@@ -200,51 +200,51 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                         text={formatDocCode(report.number, report.symbol)}
                         popupContent={`Ngày ban hành: ${displayDate(report.issued) || 'Chưa rõ'}`}
                         fitWidth
-                        className="text-xs lg:text-[15px] font-bold text-slate-900 hover:text-blue-700 font-mono underline decoration-dotted decoration-slate-400 underline-offset-2 transition-colors"
+                        className="text-xs lg:text-[15px] font-bold text-slate-900 dark:text-slate-100 hover:text-blue-700 dark:hover:text-sky-400 font-mono underline decoration-dotted decoration-slate-400 dark:decoration-slate-500 underline-offset-2 transition-colors"
                       />
-                      <span className="text-[10px] lg:text-xs font-semibold px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">
+                      <span className="text-[10px] lg:text-xs font-semibold px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200">
                         {report.kind}
                       </span>
                       <span className={`text-[10px] lg:text-xs font-bold px-2 py-0.5 rounded-md ${tagBadge}`}>
                         {report.countLabel}
                       </span>
-                      <div className="hidden lg:flex items-center gap-2 text-[13px] text-slate-500 font-medium min-w-0 ml-1">
-                        <span className="inline-flex items-center gap-1 text-slate-700 shrink-0 whitespace-nowrap">
+                      <div className="hidden lg:flex items-center gap-2 text-[13px] text-slate-500 dark:text-slate-400 font-medium min-w-0 ml-1">
+                        <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 shrink-0 whitespace-nowrap">
                           <CalendarDays className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          Hạn: <strong className="text-slate-800">{report.displayDue}</strong>
+                          Hạn: <strong className="text-slate-800 dark:text-slate-100">{report.displayDue}</strong>
                         </span>
                         {report.completed_date && (
-                          <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold shrink-0 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold shrink-0 whitespace-nowrap">
                             <Check className="w-3.5 h-3.5 shrink-0" />
                             Xong: {report.completed_date}
                           </span>
                         )}
-                        <span className="text-slate-300">•</span>
-                        <span className="text-slate-700 font-semibold truncate">{report.agency}</span>
+                        <span className="text-slate-300 dark:text-slate-600">•</span>
+                        <span className="text-slate-700 dark:text-slate-200 font-semibold truncate">{report.agency}</span>
                       </div>
                     </div>
 
                     {/* Summary */}
-                    <FullTextPopover text={report.summary} className="text-xs lg:text-[14.5px] text-slate-800 font-medium line-clamp-2 leading-snug" />
+                    <FullTextPopover text={report.summary} className="text-xs lg:text-[14.5px] text-slate-800 dark:text-slate-100 font-medium line-clamp-2 leading-snug" />
 
                     {/* Meta (mobile/tablet only) */}
-                    <div className="flex lg:hidden items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 font-medium pt-0.5 flex-wrap">
-                      <span className="inline-flex items-center gap-1 text-slate-700 shrink-0 whitespace-nowrap">
+                    <div className="flex lg:hidden items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium pt-0.5 flex-wrap">
+                      <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 shrink-0 whitespace-nowrap">
                         <CalendarDays className="w-3 h-3 text-slate-400 shrink-0" />
-                        Hạn: <strong>{report.displayDue}</strong>
+                        Hạn: <strong className="text-slate-800 dark:text-slate-100">{report.displayDue}</strong>
                       </span>
                       {report.completed_date && (
-                        <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold shrink-0 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold shrink-0 whitespace-nowrap">
                           <Check className="w-3 h-3 shrink-0" />
                           Xong ngày: {report.completed_date}
                         </span>
                       )}
-                      <span className="text-slate-600 font-semibold break-words min-w-0">{report.agency}</span>
+                      <span className="text-slate-600 dark:text-slate-300 font-semibold break-words min-w-0">{report.agency}</span>
                     </div>
 
                     {/* Report result details if entered */}
                     {(report.result_symbol || report.result_notes) && (
-                      <div className="mt-1.5 p-2 rounded-xl bg-blue-50/80 border border-blue-100 text-[11px] lg:text-xs text-blue-900 space-y-0.5">
+                      <div className="mt-1.5 p-2 rounded-xl bg-blue-50/80 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-800/70 text-[11px] lg:text-xs text-blue-900 dark:text-sky-200 space-y-0.5">
                         {report.result_symbol && (
                           <div>
                             <strong>Số KQ:</strong> {report.result_symbol}
@@ -265,7 +265,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                       onClick={() => onToggleReportComplete(report.id)}
                       className={`w-full lg:w-auto text-xs lg:text-[13px] font-bold px-2.5 lg:px-3 py-1.5 lg:py-2 rounded-xl transition flex items-center justify-center gap-1 active:scale-95 shadow-xs whitespace-nowrap cursor-pointer ${
                         isDone
-                          ? 'bg-amber-100 hover:bg-amber-200 text-amber-800'
+                          ? 'bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-950/75 dark:hover:bg-amber-900/80 dark:text-amber-300 dark:border dark:border-amber-800/60'
                           : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                       }`}
                       title={isDone ? 'Hoàn tác về chưa hoàn thành' : 'Đánh dấu đã hoàn thành'}
@@ -286,7 +286,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                     {isDone && (
                       <button
                         onClick={() => onOpenReportResult(report.id)}
-                        className="w-full lg:w-auto text-[10px] lg:text-xs font-semibold px-2 py-1 lg:py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition whitespace-nowrap cursor-pointer"
+                        className="w-full lg:w-auto text-[10px] lg:text-xs font-semibold px-2 py-1 lg:py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition whitespace-nowrap cursor-pointer"
                       >
                         Kết quả...
                       </button>
@@ -294,7 +294,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
                     <button
                       onClick={() => onEditDocumentById(report.document_id)}
-                      className="p-1.5 lg:p-2 rounded-lg bg-white/85 border border-slate-200 text-slate-600 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 transition active:scale-95 cursor-pointer"
+                      className="p-1.5 lg:p-2 rounded-lg bg-white/85 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 dark:hover:bg-blue-950/60 dark:hover:text-sky-300 dark:hover:border-blue-800 transition active:scale-95 cursor-pointer"
                       title="Chỉnh sửa văn bản"
                       aria-label="Chỉnh sửa văn bản"
                     >

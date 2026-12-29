@@ -41,6 +41,7 @@ import { NotificationModal } from './components/NotificationModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppFeedbackHost, showConfirm, showToast } from './components/AppFeedback';
 import { isTauriDesktop, listenDesktopEvent } from './utils/tauriDesktop';
+import { useAppTheme } from './utils/theme';
 
 const loadDocumentModal = () =>
   import('./components/DocumentModal').then((m) => ({ default: m.DocumentModal }));
@@ -55,8 +56,8 @@ const InstallApkModal = lazy(() =>
 
 const TabLoadingFallback: React.FC = () => (
   <div className="flex items-center justify-center py-16 px-4">
-    <div className="flex items-center gap-2.5 bg-white px-4 py-2.5 rounded-2xl border border-slate-200 shadow-xs text-xs font-semibold text-slate-600">
-      <span className="w-4 h-4 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+    <div className="flex items-center gap-2.5 bg-white dark:bg-slate-900 px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs text-xs font-semibold text-slate-600 dark:text-slate-300">
+      <span className="w-4 h-4 rounded-full border-2 border-blue-600 dark:border-blue-400 border-t-transparent animate-spin" />
       <span>Đang tải đồng bộ...</span>
     </div>
   </div>
@@ -65,6 +66,7 @@ const TabLoadingFallback: React.FC = () => (
 const splashPreviewImage = './app-logo.png';
 
 export default function App() {
+  useAppTheme();
   const [appState, setAppState] = useState<AppDataState>(() => loadAppData());
   const [currentTab, setCurrentTab] = useState<TabType>(() => {
     if (typeof window !== 'undefined') {
@@ -643,16 +645,16 @@ export default function App() {
   const previewSplash = new URLSearchParams(window.location.search).has('previewSplash');
   if (previewSplash) {
     return (
-      <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-white px-4">
+      <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-white dark:bg-slate-950 px-4">
         <img
           src={splashPreviewImage}
           alt="QLVB PRO"
           className="w-[260px] h-[260px] max-w-[85vw] max-h-[60dvh] shrink-0 object-contain drop-shadow-xs mb-3"
         />
-        <h1 className="text-xl sm:text-2xl font-black text-blue-900 tracking-wider text-center">
+        <h1 className="text-xl sm:text-2xl font-black text-blue-900 dark:text-blue-200 tracking-wider text-center">
           QLVB PRO
         </h1>
-        <p className="text-xs sm:text-sm font-semibold text-slate-500 tracking-widest uppercase mt-1 text-center">
+        <p className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 tracking-widest uppercase mt-1 text-center">
           QUẢN LÝ VĂN BẢN & BÁO CÁO
         </p>
       </div>
@@ -660,7 +662,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-[100dvh] w-full bg-slate-100 flex flex-col font-sans antialiased text-slate-800 select-none overflow-hidden relative">
+    <div className="h-[100dvh] w-full bg-slate-100 dark:bg-slate-950 flex flex-col font-sans antialiased text-slate-800 dark:text-slate-100 select-none overflow-hidden relative transition-colors duration-200">
       {/* Top Header */}
       <Header
         unreadAlertsCount={totalAlertsCount}

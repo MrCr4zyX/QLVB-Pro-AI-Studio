@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { showConfirm, showToast } from './AppFeedback';
-import { CheckCircle2, AlertCircle } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Sun, Moon } from 'lucide-react';
 import { DriveBackupCard } from './sync/DriveBackupCard';
 import { DriveRestoreModal } from './sync/DriveRestoreModal';
 import { GoogleSheetsSyncCard } from './sync/GoogleSheetsSyncCard';
 import { LocalBackupSection } from './sync/LocalBackupSection';
 import { DesktopAppCard } from './sync/DesktopAppCard';
+import { useAppTheme } from '../utils/theme';
 import {
   AppDataState,
   exportToExcel,
@@ -61,6 +62,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   onUpdateState,
   onApplyRemoteState,
 }) => {
+  const { isDark, setTheme } = useAppTheme();
   const [importStatus, setImportStatus] = useState<{
     type: 'success' | 'error' | 'info' | null;
     message: string;
@@ -948,13 +950,59 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
   return (
     <div className="pb-24 lg:pb-6 pt-3 lg:pt-3.5 px-3.5 lg:px-5 w-full space-y-4">
+      {/* Light / Dark Theme Switcher right above ĐỒNG BỘ & SAO LƯU DỮ LIỆU */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl px-3.5 py-2.5 border border-slate-200/90 dark:border-slate-700/80 shadow-xs flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs sm:text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-tight">
+            Giao diện
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5 truncate">
+            {isDark ? 'Đang bật chế độ Tối' : 'Đang bật chế độ Sáng'}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0" role="group" aria-label="Chọn chế độ giao diện">
+          <button
+            type="button"
+            onClick={() => setTheme('light')}
+            aria-pressed={!isDark}
+            aria-label="Chế độ Sáng"
+            title="Chế độ Sáng"
+            className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition active:scale-95 cursor-pointer ${
+              !isDark
+                ? 'bg-amber-50 border-amber-400 text-amber-800 shadow-xs ring-1 ring-amber-300/70'
+                : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white'
+            }`}
+          >
+            <Sun className={`w-4 h-4 shrink-0 ${!isDark ? 'text-amber-500' : 'text-slate-400'}`} />
+            <span>Sáng</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTheme('dark')}
+            aria-pressed={isDark}
+            aria-label="Chế độ Tối"
+            title="Chế độ Tối"
+            className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition active:scale-95 cursor-pointer ${
+              isDark
+                ? 'bg-indigo-950/90 border-indigo-400 text-indigo-100 shadow-xs ring-1 ring-indigo-400/60'
+                : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+            }`}
+          >
+            <Moon className={`w-4 h-4 shrink-0 ${isDark ? 'text-sky-300' : 'text-slate-500'}`} />
+            <span>Tối</span>
+          </button>
+        </div>
+      </div>
+
       {/* Title */}
       <div>
-        <h2 className="text-base font-bold text-slate-800 tracking-tight flex items-center gap-2">
+        <h2 className="text-base font-bold text-slate-800 dark:text-slate-100 tracking-tight flex items-center gap-2">
           <span>ĐỒNG BỘ & SAO LƯU DỮ LIỆU</span>
         </h2>
-        <p className="text-xs text-slate-500 font-medium">
-          Sao lưu dữ liệu hai chiều với Google Drive (Thư mục <code>Backup_QLVB_Pro</code>) hoặc trao đổi tệp Excel với máy tính PC
+        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+          Sao lưu dữ liệu hai chiều với Google Drive (Thư mục <code className="dark:text-sky-300">Backup_QLVB_Pro</code>) hoặc trao đổi tệp Excel với máy tính PC
         </p>
       </div>
 
@@ -998,18 +1046,18 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         <div
           className={`p-3.5 rounded-2xl border text-xs flex items-start gap-2.5 animate-fadeIn overflow-hidden ${
             importStatus.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-200'
               : importStatus.type === 'info'
-              ? 'bg-blue-50 border-blue-200 text-blue-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
+              ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800/80 text-blue-800 dark:text-blue-200'
+              : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/80 text-rose-800 dark:text-rose-200'
           }`}
         >
           {importStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
           ) : importStatus.type === 'info' ? (
-            <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
           ) : (
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
           )}
           <div className="flex-1 min-w-0 font-medium break-words break-all [overflow-wrap:anywhere] whitespace-pre-line">
             {importStatus.message}

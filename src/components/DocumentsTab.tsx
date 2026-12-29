@@ -156,19 +156,19 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
     <div className="pb-24 lg:pb-6 pt-3 lg:pt-3.5 px-3.5 lg:px-5 w-full space-y-3 flex flex-col min-h-[calc(100vh-100px)]">
       {/* Search Bar + Desktop Actions */}
       <div className="flex items-center gap-2.5">
-        <div className="flex-1 min-w-0 bg-white rounded-2xl p-2.5 lg:px-3.5 border border-slate-200/90 shadow-xs flex items-center gap-2">
+        <div className="flex-1 min-w-0 bg-white dark:bg-slate-900 rounded-2xl p-2.5 lg:px-3.5 border border-slate-200/90 dark:border-slate-700/80 shadow-xs flex items-center gap-2">
           <Search className="w-4 h-4 lg:w-[18px] lg:h-[18px] animate-golden-blink shrink-0 ml-1" strokeWidth={3} />
           <input
             type="text"
             placeholder="Tìm theo số, ký hiệu, cơ quan, trích yếu..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full text-xs lg:text-sm text-slate-800 placeholder-slate-400 outline-none bg-transparent"
+            className="w-full text-xs lg:text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none bg-transparent"
           />
           {searchTerm && (
             <button
               onClick={() => setSearchTerm('')}
-              className="p-1 rounded-full text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
             >
               <X className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
             </button>
@@ -177,8 +177,8 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
             onClick={() => setShowFilters(!showFilters)}
             className={`flex items-center gap-1.5 text-xs lg:text-sm font-semibold px-2.5 lg:px-3 py-1.5 rounded-xl transition shrink-0 cursor-pointer ${
               activeFilterCount > 0 || showFilters
-                ? 'bg-blue-100 text-blue-700'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-sky-300'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
             }`}
           >
             <Filter className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
@@ -226,10 +226,10 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                 className={`px-2.5 lg:px-3.5 py-1.5 rounded-xl border text-[11px] lg:text-[13px] font-semibold transition whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
                   isActive
                     ? `${activeColors} shadow-xs`
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-700/80 dark:hover:bg-slate-800 dark:hover:text-white'
                 }`}
               >
-                {status} <span className={isActive ? 'opacity-90' : 'text-slate-400'}>({count})</span>
+                {status} <span className={isActive ? 'opacity-90' : 'text-slate-400 dark:text-slate-500'}>({count})</span>
               </button>
             );
           })}
@@ -241,7 +241,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
             aria-label="Sắp xếp danh sách văn bản"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as DocumentSortKey)}
-            className="bg-white border border-slate-200 rounded-xl px-2.5 lg:px-3 py-1.5 text-[11px] lg:text-[13px] font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-blue-200 cursor-pointer"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl px-2.5 lg:px-3 py-1.5 text-[11px] lg:text-[13px] font-semibold text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-200 dark:focus:ring-blue-800 cursor-pointer"
           >
             <option value="issued_desc">Mới nhất</option>
             <option value="issued_asc">Cũ nhất</option>
@@ -253,13 +253,13 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
 
       {/* Filter panel */}
       {showFilters && (
-        <div className="bg-white rounded-2xl p-3 border border-blue-200 shadow-xs space-y-2.5 animate-fadeIn">
-          <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-blue-200 dark:border-blue-800/70 shadow-xs space-y-2.5 animate-fadeIn">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200">
             <span>Bộ lọc danh sách</span>
             {activeFilterCount > 0 && (
               <button
                 onClick={clearFilters}
-                className="text-[11px] text-red-600 hover:underline font-medium"
+                className="text-[11px] text-red-600 dark:text-rose-400 hover:underline font-medium"
               >
                 Xóa tất cả lọc
               </button>
@@ -269,13 +269,13 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
             {/* Loại văn bản */}
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                 Loại văn bản:
               </label>
               <select
                 value={selectedType}
                 onChange={(e) => setSelectedType(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-lg p-1.5 text-slate-700 font-medium"
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-1.5 text-slate-700 dark:text-slate-100 font-medium"
               >
                 <option value="Tất cả">Tất cả loại ({typeCounts.total})</option>
                 {documentTypes.map((t) => (
@@ -288,13 +288,13 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
 
             {/* Lĩnh vực */}
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                 Lĩnh vực:
               </label>
               <select
                 value={selectedField}
                 onChange={(e) => setSelectedField(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-lg p-1.5 text-slate-700 font-medium"
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-1.5 text-slate-700 dark:text-slate-100 font-medium"
               >
                 <option value="Tất cả">Tất cả lĩnh vực ({fieldCounts.total})</option>
                 {workFields.map((f) => (
@@ -307,13 +307,13 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
 
             {/* Trạng thái hiệu lực */}
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                 Hiệu lực:
               </label>
               <select
                 value={selectedEffect}
                 onChange={(e) => setSelectedEffect(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-lg p-1.5 text-slate-700 font-medium"
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-1.5 text-slate-700 dark:text-slate-100 font-medium"
               >
                 <option value="Tất cả">Tất cả trạng thái ({effectCounts['Tất cả']})</option>
                 <option value="Còn hiệu lực">Còn hiệu lực ({effectCounts['Còn hiệu lực']})</option>
@@ -327,21 +327,21 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
 
       {/* Results Count */}
       <div className="flex items-center justify-between text-xs lg:text-[13px] px-1">
-        <span className="text-slate-500 font-medium">
-          Hiển thị <strong className="text-slate-800">{filteredDocs.length}</strong> / {documents.length} văn bản
+        <span className="text-slate-500 dark:text-slate-400 font-medium">
+          Hiển thị <strong className="text-slate-800 dark:text-slate-100">{filteredDocs.length}</strong> / {documents.length} văn bản
         </span>
       </div>
 
       {/* Document Cards List */}
       <div className="space-y-3 flex-1 flex flex-col">
         {filteredDocs.length === 0 ? (
-          <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 text-slate-400 space-y-2">
-            <FileText className="w-10 h-10 mx-auto text-slate-300" />
-            <p className="text-sm font-medium text-slate-600">Không tìm thấy văn bản phù hợp</p>
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 text-center border border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 space-y-2">
+            <FileText className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+            <p className="text-sm font-medium text-slate-600 dark:text-slate-300">Không tìm thấy văn bản phù hợp</p>
             <p className="text-xs">Thử đổi từ khóa hoặc xóa bớt điều kiện lọc</p>
             <button
               onClick={clearFilters}
-              className="mt-2 text-xs font-semibold px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700"
+              className="mt-2 text-xs font-semibold px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-sky-300"
             >
               Đặt lại bộ lọc
             </button>
@@ -351,34 +351,34 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
             const isExpanded = expandedDocIds.has(doc.id);
 
             const effectBadgeColors = {
-              'Còn hiệu lực': 'bg-emerald-100 text-emerald-800 border-emerald-200',
-              'Hết hiệu lực': 'bg-rose-100 text-rose-800 border-rose-200',
-              'Cần rà soát': 'bg-amber-100 text-amber-800 border-amber-200',
-            }[doc.effect_status] || 'bg-slate-100 text-slate-700';
+              'Còn hiệu lực': 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800/70',
+              'Hết hiệu lực': 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950/70 dark:text-rose-300 dark:border-rose-800/70',
+              'Cần rà soát': 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800/70',
+            }[doc.effect_status] || 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
 
             const nextTagColors = {
               overdue: 'bg-red-600 text-white',
               urgent: 'bg-amber-500 text-white',
-              orange: 'bg-orange-100 text-orange-800 border border-orange-300',
-              yellow: 'bg-yellow-100 text-yellow-800 border border-yellow-300',
-              normal: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
-              done: 'bg-teal-100 text-teal-800 border border-teal-200',
-              none: 'bg-slate-100 text-slate-500',
+              orange: 'bg-orange-100 text-orange-800 border border-orange-300 dark:bg-orange-950/70 dark:text-orange-300 dark:border-orange-800/70',
+              yellow: 'bg-yellow-100 text-yellow-800 border border-yellow-300 dark:bg-yellow-950/70 dark:text-yellow-300 dark:border-yellow-800/70',
+              normal: 'bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800/70',
+              done: 'bg-teal-100 text-teal-800 border border-teal-200 dark:bg-teal-950/70 dark:text-teal-300 dark:border-teal-800/70',
+              none: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
             }[doc.nextReportTag];
 
             return (
               <div
                 key={doc.id}
-                className="bg-white rounded-2xl p-3.5 lg:px-4 lg:py-3 border border-slate-200/90 shadow-xs hover:border-blue-300 transition-all space-y-2"
+                className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 lg:px-4 lg:py-3 border border-slate-200/90 dark:border-slate-700/80 shadow-xs hover:border-blue-300 dark:hover:border-sky-700 transition-all space-y-2"
               >
                 {/* Row 1: Number/Symbol, Status Badges & Next Deadline */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-1.5 lg:gap-2 flex-wrap min-w-0 flex-1">
-                    <span className="text-sm lg:text-base font-black text-blue-900 font-mono tracking-tight break-all">
+                    <span className="text-sm lg:text-base font-black text-blue-900 dark:text-sky-300 font-mono tracking-tight break-all">
                       {formatDocCode(doc.number, doc.symbol)}
                     </span>
                     {doc.security_level !== 'Thường' && (
-                      <span className="text-[10px] lg:text-xs font-black px-1.5 lg:px-2 py-0.5 rounded bg-red-100 text-red-700 border border-red-300 flex items-center gap-0.5 shrink-0">
+                      <span className="text-[10px] lg:text-xs font-black px-1.5 lg:px-2 py-0.5 rounded bg-red-100 text-red-700 border border-red-300 dark:bg-rose-950/75 dark:text-rose-300 dark:border-rose-800 flex items-center gap-0.5 shrink-0">
                         <Shield className="w-2.5 h-2.5 lg:w-3 lg:h-3 shrink-0" />
                         {doc.security_level}
                       </span>
@@ -388,14 +388,14 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                     >
                       {doc.effect_status}
                     </span>
-                    <div className="hidden lg:flex items-center gap-2 text-[13px] text-slate-600 font-medium min-w-0 ml-1">
-                      <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-slate-500">
+                    <div className="hidden lg:flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-300 font-medium min-w-0 ml-1">
+                      <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-slate-500 dark:text-slate-400">
                         <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         <span>{displayDate(doc.issued)}</span>
                       </span>
-                      <span className="text-slate-300 shrink-0">•</span>
-                      <span className="inline-flex items-center gap-1 text-slate-700 font-semibold min-w-0">
-                        <Building2 className="w-3.5 h-3.5 text-blue-600/80 shrink-0" />
+                      <span className="text-slate-300 dark:text-slate-600 shrink-0">•</span>
+                      <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 font-semibold min-w-0">
+                        <Building2 className="w-3.5 h-3.5 text-blue-600/80 dark:text-sky-400/80 shrink-0" />
                         <span className="truncate">{doc.agency || 'Chưa rõ cơ quan'}</span>
                       </span>
                     </div>
@@ -407,7 +407,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                       {doc.nextReportLabel}
                     </span>
                     {doc.nextReportDue && (
-                      <div className="text-[10px] lg:text-xs text-slate-500 font-medium mt-0.5 whitespace-nowrap">
+                      <div className="text-[10px] lg:text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5 whitespace-nowrap">
                         Hạn: {doc.nextReportDue}
                       </div>
                     )}
@@ -415,73 +415,73 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                 </div>
 
                 {/* Row 2 (mobile/tablet only): Full-width Date & Issuing Agency */}
-                <div className="flex lg:hidden items-start gap-2 text-xs text-slate-600 font-medium bg-slate-50/90 px-2.5 py-1.5 rounded-xl border border-slate-100">
-                  <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-slate-500">
+                <div className="flex lg:hidden items-start gap-2 text-xs text-slate-600 dark:text-slate-300 font-medium bg-slate-50/90 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-100 dark:border-slate-700/70">
+                  <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap text-slate-500 dark:text-slate-400">
                     <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     <span>{displayDate(doc.issued)}</span>
                   </span>
-                  <span className="text-slate-300 shrink-0">•</span>
-                  <span className="inline-flex items-start gap-1.5 text-slate-600 font-normal min-w-0 flex-1">
-                    <Building2 className="w-3.5 h-3.5 text-blue-600/80 shrink-0 mt-0.5" />
+                  <span className="text-slate-300 dark:text-slate-600 shrink-0">•</span>
+                  <span className="inline-flex items-start gap-1.5 text-slate-600 dark:text-slate-300 font-normal min-w-0 flex-1">
+                    <Building2 className="w-3.5 h-3.5 text-blue-600/80 dark:text-sky-400/80 shrink-0 mt-0.5" />
                     <span className="leading-snug break-words">{doc.agency || 'Chưa rõ cơ quan'}</span>
                   </span>
                 </div>
 
                 {/* Summary */}
-                <FullTextPopover text={doc.summary} className={`text-xs lg:text-[14.5px] text-slate-800 font-medium leading-relaxed ${isExpanded ? '' : 'line-clamp-2'}`} />
+                <FullTextPopover text={doc.summary} className={`text-xs lg:text-[14.5px] text-slate-800 dark:text-slate-100 font-medium leading-relaxed ${isExpanded ? '' : 'line-clamp-2'}`} />
 
                 {/* Tags: Type, Fields */}
                 <div className="flex items-center gap-1.5 flex-wrap text-[11px] lg:text-xs">
-                  <span className="font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                  <span className="font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                     {doc.typeName}
                   </span>
                   {doc.fieldNames.map((f, i) => (
                     <span
                       key={i}
-                      className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-medium"
+                      className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-sky-300 font-medium"
                     >
                       {f}
                     </span>
                   ))}
                 </div>
                 {doc.notes && (
-                  <div className="rounded-lg bg-slate-50 border border-slate-200 p-2 text-xs text-slate-700">
-                    <span className="font-bold text-slate-800">Chú thích: </span>
+                  <div className="rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-700 dark:text-slate-200">
+                    <span className="font-bold text-slate-800 dark:text-slate-100">Chú thích: </span>
                     <FullTextPopover text={doc.notes} className="block line-clamp-2 leading-relaxed" />
                   </div>
                 )}
 
                 {/* Expanded Details */}
                 {isExpanded && (
-                  <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs text-slate-600 bg-slate-50/50 p-2.5 rounded-xl">
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-xs text-slate-600 dark:text-slate-300 bg-slate-50/50 dark:bg-slate-800/60 p-2.5 rounded-xl">
                     {doc.expiry_date && (
                       <div>
-                        <strong className="text-slate-800">Ngày hết hiệu lực:</strong> {displayDate(doc.expiry_date)}
+                        <strong className="text-slate-800 dark:text-slate-100">Ngày hết hiệu lực:</strong> {displayDate(doc.expiry_date)}
                       </div>
                     )}
                     {doc.amendment_text && (
                       <div>
-                        <strong className="text-slate-800">Sửa đổi bổ sung bởi:</strong> {doc.amendment_text}
+                        <strong className="text-slate-800 dark:text-slate-100">Sửa đổi bổ sung bởi:</strong> {doc.amendment_text}
                       </div>
                     )}
                     {doc.linkedAmendments.length > 0 && (
                       <div>
-                        <strong className="text-slate-800">Văn bản liên kết:</strong> {doc.linkedAmendments.join(', ')}
+                        <strong className="text-slate-800 dark:text-slate-100">Văn bản liên kết:</strong> {doc.linkedAmendments.join(', ')}
                       </div>
                     )}
                     {doc.attachment && (
                       <div>
-                        <strong className="text-slate-800">Đường dẫn tệp:</strong> <span className="font-mono text-[11px] text-slate-500">{doc.attachment}</span>
+                        <strong className="text-slate-800 dark:text-slate-100">Đường dẫn tệp:</strong> <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">{doc.attachment}</span>
                       </div>
                     )}
                   </div>
                 )}
 
                 {/* Footer Actions */}
-                <div className="pt-1 flex items-center justify-between border-t border-slate-100 text-xs lg:text-[13px]">
+                <div className="pt-1 flex items-center justify-between border-t border-slate-100 dark:border-slate-800 text-xs lg:text-[13px]">
                   <button
                     onClick={() => toggleExpand(doc.id)}
-                    className="flex items-center gap-1 text-[11px] lg:text-[13px] text-slate-500 hover:text-slate-800 font-medium cursor-pointer"
+                    className="flex items-center gap-1 text-[11px] lg:text-[13px] text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 font-medium cursor-pointer"
                   >
                     {isExpanded ? (
                       <>
@@ -499,7 +499,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => onViewReportsForDoc(doc.id)}
-                      className="flex items-center gap-1 text-[11px] lg:text-xs font-semibold px-2 lg:px-2.5 py-1 lg:py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer"
+                      className="flex items-center gap-1 text-[11px] lg:text-xs font-semibold px-2 lg:px-2.5 py-1 lg:py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/75 dark:hover:bg-blue-900/75 dark:text-sky-300 cursor-pointer"
                       title="Xem các kỳ hạn báo cáo"
                     >
                       <Clock className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
@@ -507,14 +507,14 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                     </button>
                     <button
                       onClick={() => onEdit(doc)}
-                      className="p-1.5 lg:p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-blue-700 transition cursor-pointer"
+                      className="p-1.5 lg:p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 hover:text-blue-700 dark:hover:bg-slate-800 dark:hover:text-sky-300 transition cursor-pointer"
                       title="Sửa văn bản"
                     >
                       <Edit2 className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                     </button>
                     <button
                       onClick={() => onDelete(doc.id)}
-                      className="p-1.5 lg:p-2 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 transition cursor-pointer"
+                      className="p-1.5 lg:p-2 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-rose-950/70 dark:hover:text-rose-400 transition cursor-pointer"
                       title="Xóa văn bản"
                     >
                       <Trash2 className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
@@ -537,7 +537,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
         <button
           type="button"
           onClick={onAddNew}
-          className="w-14 h-14 rounded-full bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white shadow-2xl flex items-center justify-center active:scale-95 transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ring-4 ring-white/90"
+          className="w-14 h-14 rounded-full bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white shadow-2xl flex items-center justify-center active:scale-95 transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ring-4 ring-white/90 dark:ring-slate-950/90"
           aria-label="Thêm văn bản mới"
           title="Thêm văn bản mới"
         >

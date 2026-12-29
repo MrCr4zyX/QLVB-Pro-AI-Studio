@@ -139,20 +139,20 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
       <div className="space-y-2.5 lg:space-y-0 lg:grid lg:grid-cols-[1.35fr_1fr] lg:gap-4 lg:items-start">
         <div className="space-y-2.5">
           {/* Month Navigator Header */}
-          <div className="bg-white rounded-2xl py-2 lg:py-2.5 px-3 lg:px-4 border border-slate-200/90 shadow-xs flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl py-2 lg:py-2.5 px-3 lg:px-4 border border-slate-200/90 dark:border-slate-700/80 shadow-xs flex items-center justify-between">
             <button
               onClick={prevMonth}
-              className="p-1.5 lg:p-2 rounded-lg hover:bg-slate-100 text-slate-600 transition cursor-pointer"
+              className="p-1.5 lg:p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition cursor-pointer"
               aria-label="Tháng trước"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
 
             <div className="text-center">
-              <h2 className="text-[13px] sm:text-lg lg:text-xl font-bold text-slate-800 tracking-tight leading-tight">
+              <h2 className="text-[13px] sm:text-lg lg:text-xl font-bold text-slate-800 dark:text-slate-100 tracking-tight leading-tight">
                 THÁNG {String(currentMonth).padStart(2, '0')}/{currentYear}
               </h2>
-              <span className="text-[11px] lg:text-xs text-slate-500 font-medium leading-none block mt-0.5">
+              <span className="text-[11px] lg:text-xs text-slate-500 dark:text-slate-400 font-medium leading-none block mt-0.5">
                 Lịch báo cáo tổng hợp
               </span>
             </div>
@@ -160,13 +160,13 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 onClick={goToday}
-                className="text-[12px] lg:text-sm font-semibold px-2.5 lg:px-3 py-1 lg:py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition cursor-pointer"
+                className="text-[12px] lg:text-sm font-semibold px-2.5 lg:px-3 py-1 lg:py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/75 dark:text-sky-300 dark:hover:bg-blue-900/75 transition cursor-pointer"
               >
                 Hôm nay
               </button>
               <button
                 onClick={nextMonth}
-                className="p-1.5 lg:p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition cursor-pointer"
+                className="p-1.5 lg:p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition cursor-pointer"
                 aria-label="Tháng sau"
               >
                 <ChevronRight className="w-5 h-5" />
@@ -175,7 +175,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
           </div>
 
           {/* Legend */}
-          <div className="flex items-center justify-center gap-3 lg:gap-5 text-[11px] lg:text-[13px] font-semibold text-slate-700 flex-wrap px-1">
+          <div className="flex items-center justify-center gap-3 lg:gap-5 text-[11px] lg:text-[13px] font-semibold text-slate-700 dark:text-slate-300 flex-wrap px-1">
             <span className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" />
               Quá hạn
@@ -195,20 +195,20 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
           </div>
 
           {/* Calendar Grid */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 shadow-xs overflow-hidden">
             {/* Weekday headers */}
-            <div className="grid grid-cols-7 bg-blue-50/70 border-b border-blue-100 text-center py-2 lg:py-2.5 text-[12px] lg:text-sm font-bold text-blue-900">
+            <div className="grid grid-cols-7 bg-blue-50/70 dark:bg-slate-800/85 border-b border-blue-100 dark:border-slate-700 text-center py-2 lg:py-2.5 text-[12px] lg:text-sm font-bold text-blue-900 dark:text-sky-200">
               <span>T2</span>
               <span>T3</span>
               <span>T4</span>
               <span>T5</span>
               <span>T6</span>
-              <span className="text-blue-700">T7</span>
-              <span className="text-red-600">CN</span>
+              <span className="text-blue-700 dark:text-sky-300">T7</span>
+              <span className="text-red-600 dark:text-rose-400">CN</span>
             </div>
 
             {/* Days grid */}
-            <div className="grid grid-cols-7 gap-px bg-slate-200">
+            <div className="grid grid-cols-7 gap-px bg-slate-200 dark:bg-slate-800">
               {calendarCells.map((cell) => {
                 const dayReports = reportsByDay.get(cell.dateIso) || [];
                 const isSelected = cell.dateIso === selectedDateIso;
@@ -234,10 +234,10 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                     onClick={() => setSelectedDateIso(cell.dateIso)}
                     className={`h-[45px] min-h-[45px] lg:h-[68px] lg:min-h-[68px] p-1 lg:p-2 flex flex-col justify-between transition cursor-pointer ${
                       isSelected
-                        ? 'bg-blue-100 ring-2 ring-blue-600 ring-inset'
+                        ? 'bg-blue-100 ring-2 ring-blue-600 ring-inset dark:bg-blue-950/85 dark:ring-sky-400'
                         : cell.isCurrentMonth
-                        ? 'bg-white hover:bg-slate-50'
-                        : 'bg-slate-50/70 text-slate-300'
+                        ? 'bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80'
+                        : 'bg-slate-50/70 text-slate-300 dark:bg-slate-950/75 dark:text-slate-600'
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -247,10 +247,10 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                           isToday
                             ? 'bg-blue-600 text-white'
                             : isSelected
-                            ? 'text-blue-900 font-black'
+                            ? 'text-blue-900 dark:text-sky-200 font-black'
                             : cell.isCurrentMonth
-                            ? 'text-slate-800'
-                            : 'text-slate-400'
+                            ? 'text-slate-800 dark:text-slate-100'
+                            : 'text-slate-400 dark:text-slate-600'
                         }`}
                       >
                         {cell.dayNum}
@@ -260,12 +260,12 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                         <span
                           className={`text-[12px] lg:text-xs leading-[15px] lg:leading-[18px] font-bold px-1 lg:px-1.5 rounded-sm shrink-0 min-w-[16px] lg:min-w-[20px] text-center ${
                             hasOverdue
-                              ? 'bg-red-100 text-red-700'
+                              ? 'bg-red-100 text-red-700 dark:bg-red-950/80 dark:text-rose-300'
                               : hasUrgent
-                              ? 'bg-orange-100 text-orange-700'
+                              ? 'bg-orange-100 text-orange-700 dark:bg-orange-950/80 dark:text-orange-300'
                               : hasCompleted
-                              ? 'bg-green-100 text-green-700'
-                              : 'bg-yellow-100 text-yellow-700'
+                              ? 'bg-green-100 text-green-700 dark:bg-emerald-950/80 dark:text-emerald-300'
+                              : 'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/80 dark:text-yellow-300'
                           }`}
                         >
                           {dayReports.length}
@@ -277,7 +277,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                     {dayReports.length > 0 && (
                       <div className="flex items-center gap-1 w-full overflow-hidden leading-tight">
                         <span className={`w-2 h-2 lg:w-2.5 lg:h-2.5 rounded-full ${indicatorBg} shrink-0`} />
-                        <span className="text-[9px] lg:text-[11px] font-bold text-slate-800 tracking-tight whitespace-nowrap overflow-hidden">
+                        <span className="text-[9px] lg:text-[11px] font-bold text-slate-800 dark:text-slate-200 tracking-tight whitespace-nowrap overflow-hidden">
                           {hasOverdue ? 'Quá' : hasUrgent ? 'Sắp' : hasCompleted ? 'Xong' : 'Chờ'}
                         </span>
                       </div>
@@ -290,19 +290,19 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
         </div>
 
         {/* Selected Day Reports List */}
-        <div className="bg-white rounded-2xl p-3.5 lg:p-4 border border-slate-200/90 shadow-xs space-y-2.5">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 lg:p-4 border border-slate-200/90 dark:border-slate-700/80 shadow-xs space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs lg:text-sm font-bold text-slate-800 flex items-center gap-1.5 uppercase">
-            <CalendarIcon className="w-4 h-4 text-blue-600 shrink-0" />
+          <h3 className="text-xs lg:text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 uppercase">
+            <CalendarIcon className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0" />
             <span>Báo cáo ngày {displayDate(selectedDateIso)}</span>
           </h3>
-          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 shrink-0 tabular-nums">
+          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/75 dark:text-sky-300 shrink-0 tabular-nums">
             {selectedReports.length} kỳ
           </span>
         </div>
 
         {selectedReports.length === 0 ? (
-          <p className="text-xs lg:text-sm text-slate-400 italic py-4 text-center">
+          <p className="text-xs lg:text-sm text-slate-400 dark:text-slate-500 italic py-4 text-center">
             Không có kỳ hạn báo cáo nào vào ngày này.
           </p>
         ) : (
@@ -317,27 +317,27 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                   key={report.id}
                   className={`p-3 rounded-xl border transition ${
                     isDone
-                      ? 'bg-emerald-50/40 border-emerald-200'
+                      ? 'bg-emerald-50/40 border-emerald-200 dark:bg-emerald-950/35 dark:border-emerald-800/70'
                       : isOverdue
-                      ? 'bg-red-50/60 border-red-200'
+                      ? 'bg-red-50/60 border-red-200 dark:bg-red-950/45 dark:border-red-800/70'
                       : isUrgent
-                      ? 'bg-amber-50/60 border-amber-200'
-                      : 'bg-slate-50 border-slate-200'
+                      ? 'bg-amber-50/60 border-amber-200 dark:bg-amber-950/45 dark:border-amber-800/70'
+                      : 'bg-slate-50 border-slate-200 dark:bg-slate-800/70 dark:border-slate-700'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-0.5 flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs lg:text-sm font-bold text-slate-900 font-mono">
+                        <span className="text-xs lg:text-sm font-bold text-slate-900 dark:text-slate-100 font-mono">
                           {report.number}/{report.symbol}
                         </span>
-                        <span className="text-[10px] lg:text-xs font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                        <span className="text-[10px] lg:text-xs font-semibold px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200">
                           {report.kind}
                         </span>
                         <span
                           className={`text-[10px] lg:text-xs font-bold px-1.5 py-0.5 rounded ${
                             isDone
-                              ? 'bg-emerald-100 text-emerald-800'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
                               : isOverdue
                               ? 'bg-red-600 text-white'
                               : 'bg-amber-500 text-white'
@@ -346,7 +346,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                           {report.countLabel}
                         </span>
                       </div>
-                      <FullTextPopover text={report.summary} className="text-xs lg:text-[14px] text-slate-700 font-medium line-clamp-2 leading-snug" />
+                      <FullTextPopover text={report.summary} className="text-xs lg:text-[14px] text-slate-700 dark:text-slate-200 font-medium line-clamp-2 leading-snug" />
                     </div>
 
                     <div className="flex flex-col items-end gap-1 shrink-0">
@@ -354,7 +354,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                         onClick={() => onToggleReportComplete(report.id)}
                         className={`w-full text-[11px] font-bold px-2.5 py-1 rounded-lg transition active:scale-95 ${
                           isDone
-                            ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                            ? 'bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-950/75 dark:text-amber-300 dark:hover:bg-amber-900/80'
                             : 'bg-emerald-600 text-white hover:bg-emerald-700'
                         }`}
                       >
@@ -363,7 +363,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                       {isDone && (
                         <button
                           onClick={() => onOpenReportResult(report.id)}
-                          className="w-full text-[10px] font-medium px-2 py-0.5 rounded bg-white border border-slate-300 text-slate-600 hover:bg-slate-50 transition"
+                          className="w-full text-[10px] font-medium px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition"
                         >
                           Kết quả
                         </button>
@@ -371,7 +371,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({
                       <button
                         type="button"
                         onClick={() => onViewDocumentById(report.document_id)}
-                        className="w-full inline-flex items-center justify-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 transition active:scale-95"
+                        className="w-full inline-flex items-center justify-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 dark:hover:bg-blue-950/60 dark:hover:text-sky-300 dark:hover:border-blue-800 transition active:scale-95"
                         title="Xem và chỉnh sửa văn bản"
                         aria-label="Xem và chỉnh sửa văn bản"
                       >

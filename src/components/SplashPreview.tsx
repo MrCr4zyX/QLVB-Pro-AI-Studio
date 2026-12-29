@@ -2,7 +2,7 @@ const splashImage = './app-logo.png';
 
 export default function SplashPreview() {
   return (
-    <div className="fixed inset-0 z-[9999] bg-white flex flex-col items-center justify-center">
+    <div className="fixed inset-0 z-[9999] bg-white dark:bg-slate-950 flex flex-col items-center justify-center">
       <img
         src={splashImage}
         alt="K02 QLVB PRO"

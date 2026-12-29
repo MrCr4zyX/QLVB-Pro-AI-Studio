@@ -2,8 +2,11 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
+import { initTheme } from './utils/theme';
 import { showUpdatePrompt } from './utils/updatePrompt';
 import { registerSW } from 'virtual:pwa-register';
+
+initTheme();
 
 // Register service worker immediately for PWA / WebAPK installability.
 // A new version waits until the user presses "Cập nhật", so typed input is never lost by surprise.

@@ -53,7 +53,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header
-      className="sticky top-0 z-30 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white shadow-md border-b border-blue-800/60 shrink-0"
+      className="sticky top-0 z-30 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white shadow-md border-b border-blue-800/60 dark:border-slate-800 shrink-0"
       style={{ paddingTop: 'max(0px, env(safe-area-inset-top, 0px))' }}
     >
       {/* Android-like Top Bar */}
@@ -113,12 +113,12 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onOpenSync}
             className={`min-h-[38px] lg:min-h-[40px] flex items-center gap-1.5 text-xs lg:text-sm font-semibold px-2.5 lg:px-3.5 py-1.5 rounded-lg border transition active:scale-95 whitespace-nowrap ${
               isSyncActive
-                ? 'bg-white text-blue-900 border-white shadow-xs'
+                ? 'bg-white text-blue-900 border-white shadow-xs dark:bg-slate-800 dark:text-sky-200 dark:border-sky-400/50'
                 : 'bg-blue-800/70 hover:bg-blue-700/80 text-blue-100 border-blue-700/50'
             }`}
             title="Đồng bộ dữ liệu Excel / Google Drive"
           >
-            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncActive ? 'text-blue-700' : 'text-blue-300'}`} />
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncActive ? 'text-blue-700 dark:text-sky-300' : 'text-blue-300'}`} />
             <span>Đồng bộ</span>
           </button>
 

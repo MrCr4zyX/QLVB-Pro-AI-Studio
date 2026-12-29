@@ -24,33 +24,33 @@ export const DuplicateWarningModal: React.FC<DuplicateWarningModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/70">
-      <div className="bg-white rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl border-2 border-amber-500">
-        <div className="flex items-center gap-2 text-amber-600 font-bold text-sm">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl border-2 border-amber-500">
+        <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-bold text-sm">
           <AlertTriangle className="w-5 h-5 shrink-0" />
           <span>CẢNH BÁO: TRÙNG SỐ VÀ KÝ HIỆU VĂN BẢN!</span>
         </div>
-        <p className="text-xs text-slate-600 leading-relaxed">
+        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
           Hệ thống phát hiện văn bản có số <strong>{number}/{symbol}</strong> đã tồn tại trong cơ sở dữ liệu:
         </p>
-        <div className="max-h-36 overflow-y-auto space-y-1.5 bg-slate-50 p-2 rounded-xl border border-slate-200 text-xs">
+        <div className="max-h-36 overflow-y-auto space-y-1.5 bg-slate-50 dark:bg-slate-800/80 p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
           {duplicateList.map((d) => (
-            <div key={d.id} className="p-1.5 bg-white rounded-lg border border-slate-200">
-              <div className="font-bold text-slate-800">
+            <div key={d.id} className="p-1.5 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700">
+              <div className="font-bold text-slate-800 dark:text-slate-100">
                 {d.number}/{d.symbol} • Ngày {displayDate(d.issued)}
               </div>
-              <div className="text-slate-500 text-[11px]">{d.agency}</div>
-              <div className="text-slate-700 text-[11px] truncate">{d.summary}</div>
+              <div className="text-slate-500 dark:text-slate-400 text-[11px]">{d.agency}</div>
+              <div className="text-slate-700 dark:text-slate-200 text-[11px] truncate">{d.summary}</div>
             </div>
           ))}
         </div>
-        <p className="text-xs font-medium text-slate-700">
+        <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
           Bạn có chắc chắn vẫn muốn lưu văn bản này không?
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"
             onClick={onCancel}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700"
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200"
           >
             Quay lại sửa
           </button>

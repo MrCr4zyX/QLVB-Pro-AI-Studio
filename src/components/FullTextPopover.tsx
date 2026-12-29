@@ -93,7 +93,7 @@ export const FullTextPopover: React.FC<FullTextPopoverProps> = ({
         ref={panelRef}
         role="dialog"
         aria-label="Nội dung đầy đủ"
-        className={`fixed z-[9999] rounded-xl border border-blue-200 bg-white shadow-2xl text-slate-800 whitespace-pre-wrap break-words overflow-y-auto ${
+        className={`fixed z-[9999] rounded-xl border border-blue-200 dark:border-blue-800/80 bg-white dark:bg-slate-900 shadow-2xl text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words overflow-y-auto ${
           fitWidth ? 'px-3 py-2 text-xs font-semibold w-max max-w-[90vw]' : 'p-3 text-sm'
         }`}
         style={{
