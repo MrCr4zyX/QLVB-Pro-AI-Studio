@@ -8,7 +8,7 @@
     <meta property="og:title" content="QLVB PRO" />
     <meta property="og:description" content="Phần mềm Quản lý văn bản và Theo dõi thời hạn báo cáo QLVB PRO trên Android / Mobile, đồng bộ file Excel hai chiều với phần mềm PC." />
     <meta property="og:type" content="website" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="only light" />
     <meta name="theme-color" content="#1e40af" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -20,17 +20,27 @@
       (function () {
         try {
           var saved = localStorage.getItem('qlvb_theme_mode');
-          var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var bridge = window.AndroidBridge;
+          var sysDark = false;
+          if (saved !== 'dark' && saved !== 'light') {
+            if (bridge && typeof bridge.isSystemDarkMode === 'function') {
+              sysDark = Boolean(bridge.isSystemDarkMode());
+            } else if (window.matchMedia) {
+              sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            }
+          }
           var isDark = saved === 'dark' || (saved !== 'light' && sysDark);
+          var scheme = isDark ? 'only dark' : 'only light';
           var root = document.documentElement;
-          if (isDark) {
-            root.classList.add('dark');
-            root.style.colorScheme = 'dark';
-            var meta = document.querySelector('meta[name="theme-color"]');
-            if (meta) meta.setAttribute('content', '#0f172a');
-          } else {
-            root.classList.remove('dark');
-            root.style.colorScheme = 'light';
+          root.classList.toggle('dark', isDark);
+          root.style.colorScheme = scheme;
+          root.style.backgroundColor = isDark ? '#0f172a' : '#ffffff';
+          var metaScheme = document.querySelector('meta[name="color-scheme"]');
+          if (metaScheme) metaScheme.setAttribute('content', scheme);
+          var metaTheme = document.querySelector('meta[name="theme-color"]');
+          if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0f172a' : '#1e40af');
+          if (bridge && typeof bridge.setAppTheme === 'function') {
+            bridge.setAppTheme(saved === 'light' || saved === 'dark' ? saved : 'system:' + (isDark ? 'dark' : 'light'));
           }
         } catch (e) {}
       })();

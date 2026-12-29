@@ -6,11 +6,13 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
-  color-scheme: light;
+  color-scheme: only light;
+  background-color: #ffffff;
 }
 
 html.dark {
-  color-scheme: dark;
+  color-scheme: only dark;
+  background-color: #020617;
 }
 
 html.dark ::-webkit-scrollbar {

@@ -7,6 +7,17 @@ const THEME_CHANGED_EVENT = 'qlvb-theme-changed';
 const LIGHT_THEME_COLOR = '#1e40af';
 const DARK_THEME_COLOR = '#0f172a';
 
+interface AndroidThemeBridge {
+  setAppTheme?: (mode: string) => void;
+  isSystemDarkMode?: () => boolean;
+}
+
+function getAndroidBridge(): AndroidThemeBridge | null {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as unknown as { AndroidBridge?: AndroidThemeBridge }).AndroidBridge;
+  return bridge ?? null;
+}
+
 export function getStoredThemeChoice(): ThemeMode | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -19,7 +30,16 @@ export function getStoredThemeChoice(): ThemeMode | null {
 }
 
 export function getSystemPrefersDark(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  if (typeof window === 'undefined') return false;
+  const bridge = getAndroidBridge();
+  if (bridge && typeof bridge.isSystemDarkMode === 'function') {
+    try {
+      return Boolean(bridge.isSystemDarkMode());
+    } catch {
+      // Fallback to matchMedia
+    }
+  }
+  if (typeof window.matchMedia !== 'function') return false;
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
@@ -29,17 +49,33 @@ export function getEffectiveTheme(): ThemeMode {
   return getSystemPrefersDark() ? 'dark' : 'light';
 }
 
-export function applyTheme(mode: ThemeMode): void {
+export function applyTheme(mode: ThemeMode, nativeValue?: string): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const isDark = mode === 'dark';
+  const scheme = isDark ? 'only dark' : 'only light';
 
   root.classList.toggle('dark', isDark);
-  root.style.colorScheme = mode;
+  root.style.colorScheme = scheme;
+  root.style.backgroundColor = isDark ? '#020617' : '#ffffff';
+
+  const metaScheme = document.querySelector('meta[name="color-scheme"]');
+  if (metaScheme) {
+    metaScheme.setAttribute('content', scheme);
+  }
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
     metaTheme.setAttribute('content', isDark ? DARK_THEME_COLOR : LIGHT_THEME_COLOR);
+  }
+
+  const bridge = getAndroidBridge();
+  if (bridge && typeof bridge.setAppTheme === 'function') {
+    try {
+      bridge.setAppTheme(nativeValue ?? mode);
+    } catch {
+      // Ignore bridge errors
+    }
   }
 }
 
@@ -51,7 +87,7 @@ export function setThemeChoice(mode: ThemeMode): void {
       // Ignore storage access errors
     }
   }
-  applyTheme(mode);
+  applyTheme(mode, mode);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent<ThemeMode>(THEME_CHANGED_EVENT, { detail: mode }));
   }
@@ -60,8 +96,9 @@ export function setThemeChoice(mode: ThemeMode): void {
 let themeInitialized = false;
 
 export function initTheme(): ThemeMode {
-  const current = getEffectiveTheme();
-  applyTheme(current);
+  const stored = getStoredThemeChoice();
+  const current = stored ?? (getSystemPrefersDark() ? 'dark' : 'light');
+  applyTheme(current, stored ?? `system:${current}`);
 
   if (!themeInitialized && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     themeInitialized = true;
@@ -69,7 +106,7 @@ export function initTheme(): ThemeMode {
     const handleSystemChange = (e: MediaQueryListEvent) => {
       if (getStoredThemeChoice() !== null) return;
       const next: ThemeMode = e.matches ? 'dark' : 'light';
-      applyTheme(next);
+      applyTheme(next, `system:${next}`);
       window.dispatchEvent(new CustomEvent<ThemeMode>(THEME_CHANGED_EVENT, { detail: next }));
     };
 
@@ -102,8 +139,9 @@ export function useAppTheme(): {
     };
     const onStorage = (e: StorageEvent) => {
       if (e.key === THEME_STORAGE_KEY) {
+        const storedChoice = getStoredThemeChoice();
         const next = getEffectiveTheme();
-        applyTheme(next);
+        applyTheme(next, storedChoice ?? `system:${next}`);
         setThemeState(next);
       }
     };
@@ -117,7 +155,7 @@ export function useAppTheme(): {
       const onMediaChange = (e: MediaQueryListEvent) => {
         if (getStoredThemeChoice() !== null) return;
         const next: ThemeMode = e.matches ? 'dark' : 'light';
-        applyTheme(next);
+        applyTheme(next, `system:${next}`);
         setThemeState(next);
       };
       if (typeof mql.addEventListener === 'function') {
