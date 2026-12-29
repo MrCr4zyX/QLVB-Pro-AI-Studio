@@ -534,7 +534,7 @@ export function useNotifications(reports: EnrichedReport[]) {
       const soon7Date = new Date(`${today}T12:00:00`);
       soon7Date.setDate(soon7Date.getDate() + 7);
       const soon7Iso = dateLocal(soon7Date);
-      const dueAlerts = alertReports.slice(0, 60).map((r) => ({
+      const dueAlerts = alertReports.map((r) => ({
         id: r.id,
         dueDate: r.due_date,
         docCode: `${r.number || ''}${r.symbol ? `/${r.symbol}` : ''}`.trim() || r.document_id,

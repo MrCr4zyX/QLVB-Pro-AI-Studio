@@ -2,13 +2,15 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
+import { showUpdatePrompt } from './utils/updatePrompt';
 import { registerSW } from 'virtual:pwa-register';
 
-// Register service worker immediately for PWA / WebAPK installability
-registerSW({
+// Register service worker immediately for PWA / WebAPK installability.
+// A new version waits until the user presses "Cập nhật", so typed input is never lost by surprise.
+const updateSW = registerSW({
   immediate: true,
   onNeedRefresh() {
-    console.log('K02 Mobile update available');
+    showUpdatePrompt(() => updateSW(true));
   },
   onOfflineReady() {
     console.log('K02 Mobile ready to work offline');

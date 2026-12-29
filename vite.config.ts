@@ -13,7 +13,7 @@ function singleHtmlPwaStub(): Plugin {
     },
     load(id) {
       if (id === '\0qlvb-pwa-stub') {
-        return 'export function registerSW() { return () => {}; }';
+        return 'export function registerSW() { return () => Promise.resolve(); }';
       }
       return null;
     },
@@ -39,7 +39,7 @@ export default defineConfig(() => {
             react(),
             tailwindcss(),
             VitePWA({
-            registerType: 'autoUpdate',
+            registerType: 'prompt',
             injectRegister: 'auto',
             includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'sw-notification.js'],
             manifest: {
@@ -80,7 +80,6 @@ export default defineConfig(() => {
               importScripts: ['./sw-notification.js'],
               cleanupOutdatedCaches: true,
               clientsClaim: true,
-              skipWaiting: true,
               navigateFallbackDenylist: [/^\/__\/auth\//, /^\/api\//],
               runtimeCaching: [
                 {

@@ -392,7 +392,6 @@ pub fn pull_alerts_from_google_sheet(
     }
 
     due_alerts.sort_by(|a, b| a.due_date.cmp(&b.due_date));
-    due_alerts.truncate(60);
 
     let mut next_state = DesktopBgState {
         overdue_count: 0,
@@ -470,10 +469,9 @@ pub fn format_deadline_alert_body(bg_state: &DesktopBgState) -> Option<(String, 
 #[cfg(target_os = "windows")]
 pub mod win_sys_util {
     use std::ptr::{null, null_mut};
-    use std::sync::atomic::{AtomicU32, Ordering};
-    use std::time::{Duration, Instant};
+    use std::sync::OnceLock;
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE,
+        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Registry::{
@@ -481,17 +479,15 @@ pub mod win_sys_util {
         RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_SZ,
     };
     use windows_sys::Win32::System::Threading::{
-        CreateEventW, CreateMutexW, OpenEventW, SetEvent, WaitForSingleObject,
+        CreateEventW, CreateMutexW, GetCurrentProcessId, OpenEventW, SetEvent, WaitForSingleObject,
     };
     use windows_sys::Win32::UI::Shell::{
-        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_INFO, NIIF_LARGE_ICON, NIIF_USER,
-        NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+        Shell_NotifyIconW, NIF_INFO, NIIF_INFO, NIIF_LARGE_ICON, NIIF_USER, NIM_MODIFY,
+        NOTIFYICONDATAW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyIcon, DestroyWindow, DispatchMessageW, GetSystemMetrics, LoadIconW,
-        LoadImageW, PeekMessageW, TranslateMessage, HICON, IDI_APPLICATION, IMAGE_ICON,
-        LR_DEFAULTCOLOR, LR_LOADFROMFILE, MSG, PM_REMOVE, SM_CXICON, SM_CXSMICON, SM_CYICON,
-        SM_CYSMICON, WS_POPUP,
+        FindWindowExW, GetSystemMetrics, GetWindowThreadProcessId, LoadImageW, HICON, IMAGE_ICON,
+        LR_DEFAULTCOLOR, LR_LOADFROMFILE, SM_CXICON, SM_CYICON,
     };
 
     const NOTIFY_ICON_PNG: &[u8] = include_bytes!("../icons/notify-logo.png");
@@ -504,7 +500,6 @@ pub mod win_sys_util {
     const WAIT_OBJECT_0_U32: u32 = 0;
     const INFINITE_U32: u32 = 0xFFFF_FFFF;
     const EVENT_MODIFY_STATE_U32: u32 = 0x0002;
-    static NOTIFY_UID_SEQ: AtomicU32 = AtomicU32::new(500);
 
     fn to_wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -791,110 +786,73 @@ pub mod win_sys_util {
         }
     }
 
-    /// Display a native Windows tray balloon/toast using Shell_NotifyIconW (NIF_INFO).
-    /// Windows 10/11 renders this directly as a Toast notification banner + Action Center
-    /// item even for portable unsigned EXEs with no installer shortcut.
-    pub fn show_native_tray_balloon(title: &str, body: &str) -> Result<(), String> {
-        let title_owned = title.to_string();
-        let body_owned = body.to_string();
-        let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
-
-        std::thread::spawn(move || unsafe {
-            let hinst = GetModuleHandleW(null());
-            let cls = to_wide("STATIC");
-            let wname = to_wide("QLVB_PRO_NotifyHost");
-            let hwnd = CreateWindowExW(
-                0,
-                cls.as_ptr(),
-                wname.as_ptr(),
-                WS_POPUP,
-                0,
-                0,
-                0,
-                0,
-                null_mut(),
-                null_mut(),
-                hinst,
-                null(),
-            );
+    /// Find the hidden window + icon id that the `tray-icon` crate (used by Tauri) created
+    /// for this process. NIM_MODIFY only succeeds for an (hWnd, uID) pair that exists.
+    unsafe fn find_app_tray_icon() -> Option<(HWND, u32)> {
+        let class = to_wide("tray_icon_app");
+        let own_pid = GetCurrentProcessId();
+        let mut hwnd: HWND = null_mut();
+        loop {
+            hwnd = FindWindowExW(null_mut(), hwnd, class.as_ptr(), null());
             if hwnd.is_null() {
-                let _ = tx.send(Err("Không tạo được cửa sổ thông báo Win32.".to_string()));
-                return;
+                return None;
             }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid != own_pid {
+                continue;
+            }
+            for uid in 1..=16u32 {
+                let mut probe: NOTIFYICONDATAW = std::mem::zeroed();
+                probe.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+                probe.hWnd = hwnd;
+                probe.uID = uid;
+                if Shell_NotifyIconW(NIM_MODIFY, &probe) != 0 {
+                    return Some((hwnd, uid));
+                }
+            }
+        }
+    }
 
+    /// Large balloon icon, loaded once and kept for the lifetime of the process.
+    fn balloon_icon() -> Option<HICON> {
+        static ICON: OnceLock<isize> = OnceLock::new();
+        let raw = *ICON.get_or_init(|| unsafe {
             let (_png_path, ico_path) = ensure_app_icon_files();
-            let sm_cx = GetSystemMetrics(SM_CXSMICON).max(16);
-            let sm_cy = GetSystemMetrics(SM_CYSMICON).max(16);
-            let lg_cx = GetSystemMetrics(SM_CXICON).max(32);
-            let lg_cy = GetSystemMetrics(SM_CYICON).max(32);
+            let cx = GetSystemMetrics(SM_CXICON).max(32);
+            let cy = GetSystemMetrics(SM_CYICON).max(32);
+            load_app_icon(GetModuleHandleW(null()), ico_path.as_deref(), cx, cy)
+                .map(|h| h as isize)
+                .unwrap_or(0)
+        });
+        (raw != 0).then(|| raw as HICON)
+    }
 
-            let owned_small = load_app_icon(hinst, ico_path.as_deref(), sm_cx, sm_cy);
-            let owned_large = load_app_icon(hinst, ico_path.as_deref(), 256, 256)
-                .or_else(|| load_app_icon(hinst, ico_path.as_deref(), lg_cx, lg_cy));
-            let fallback_icon = LoadIconW(null_mut(), IDI_APPLICATION);
-
-            let uid = NOTIFY_UID_SEQ.fetch_add(1, Ordering::Relaxed);
+    /// Show a Windows notification through the app's existing tray icon (no temporary icon).
+    /// Returns Err when the tray icon is not available so the caller can use the Tauri plugin.
+    pub fn show_native_tray_balloon(title: &str, body: &str) -> Result<(), String> {
+        unsafe {
+            let (hwnd, uid) = find_app_tray_icon()
+                .ok_or_else(|| "Chưa có biểu tượng khay hệ thống.".to_string())?;
             let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
             nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
             nid.hWnd = hwnd;
             nid.uID = uid;
-            nid.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
-            nid.hIcon = owned_small.or(owned_large).unwrap_or(fallback_icon);
-            if let Some(balloon_icon) = owned_large {
+            nid.uFlags = NIF_INFO;
+            if let Some(icon) = balloon_icon() {
                 nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
-                nid.hBalloonIcon = balloon_icon;
+                nid.hBalloonIcon = icon;
             } else {
                 nid.dwInfoFlags = NIIF_INFO;
             }
-            copy_wide_fixed(&mut nid.szTip, "QLVB PRO Desktop");
-            copy_wide_fixed(&mut nid.szInfoTitle, &title_owned);
-            copy_wide_fixed(&mut nid.szInfo, &body_owned);
-
-            let ok = Shell_NotifyIconW(NIM_ADD, &nid) != 0;
-            if !ok {
-                if let Some(h) = owned_small {
-                    DestroyIcon(h);
-                }
-                if let Some(h) = owned_large {
-                    DestroyIcon(h);
-                }
-                DestroyWindow(hwnd);
-                let _ = tx.send(Err(
-                    "Windows từ chối Shell_NotifyIconW (kiểm tra khay hệ thống / quyền thông báo)."
-                        .to_string(),
-                ));
-                return;
+            copy_wide_fixed(&mut nid.szInfoTitle, title);
+            copy_wide_fixed(&mut nid.szInfo, body);
+            if Shell_NotifyIconW(NIM_MODIFY, &nid) != 0 {
+                Ok(())
+            } else {
+                Err("Windows từ chối hiển thị thông báo.".to_string())
             }
-
-            let _ = tx.send(Ok(()));
-
-            // Keep temporary notify handle alive briefly so Action Center finishes displaying the banner
-            let start = Instant::now();
-            let mut msg: MSG = std::mem::zeroed();
-            while start.elapsed() < Duration::from_secs(8) {
-                while PeekMessageW(&mut msg, hwnd, 0, 0, PM_REMOVE) != 0 {
-                    TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
-                std::thread::sleep(Duration::from_millis(80));
-            }
-
-            let mut del: NOTIFYICONDATAW = std::mem::zeroed();
-            del.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
-            del.hWnd = hwnd;
-            del.uID = uid;
-            let _ = Shell_NotifyIconW(NIM_DELETE, &del);
-            if let Some(h) = owned_small {
-                DestroyIcon(h);
-            }
-            if let Some(h) = owned_large {
-                DestroyIcon(h);
-            }
-            DestroyWindow(hwnd);
-        });
-
-        rx.recv_timeout(Duration::from_secs(3))
-            .unwrap_or_else(|_| Err("Quá thời gian gửi thông báo Windows.".to_string()))
+        }
     }
 }
 

@@ -451,15 +451,31 @@ jobs:
                   }
 
                   public class K02AndroidBridge {
+                      // Keep only a plain .xlsx / .json file name (no folders, no special characters).
+                      private String sanitizeFileName(String filename) {
+                          if (filename == null) return null;
+                          String name = filename.trim();
+                          if (name.startsWith("QLVB_PRO/")) name = name.substring("QLVB_PRO/".length());
+                          StringBuilder out = new StringBuilder();
+                          for (int i = 0; i < name.length(); i++) {
+                              char c = name.charAt(i);
+                              out.append(Character.isLetterOrDigit(c) || " ._-()".indexOf(c) >= 0 ? c : '_');
+                          }
+                          String clean = out.toString();
+                          String lower = clean.toLowerCase(java.util.Locale.ROOT);
+                          boolean allowed = lower.endsWith(".xlsx") || lower.endsWith(".json");
+                          if (!allowed || clean.startsWith(".") || clean.length() > 180) return null;
+                          return clean;
+                      }
+
                       @JavascriptInterface
                       public boolean saveBase64File(String base64Data, String filename) {
                           try {
                               byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
-                              String cleanName = filename == null ? "export.xlsx" : filename.trim();
-                              if (cleanName.startsWith("QLVB_PRO/")) {
-                                  cleanName = cleanName.substring("QLVB_PRO/".length());
-                              }
-                              String mime = cleanName.endsWith(".json")
+                              String cleanName = sanitizeFileName(filename);
+                              if (cleanName == null) return false;
+
+                              String mime = cleanName.toLowerCase(java.util.Locale.ROOT).endsWith(".json")
                                   ? "application/json"
                                   : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -498,7 +514,10 @@ jobs:
                       @JavascriptInterface
                       public void openExternalBrowser(String url) {
                           try {
-                              Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                              if (url == null) return;
+                              Uri target = Uri.parse(url.trim());
+                              if (!"https".equalsIgnoreCase(target.getScheme()) || target.getHost() == null) return;
+                              Intent i = new Intent(Intent.ACTION_VIEW, target);
                               i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                               startActivity(i);
                           } catch (Exception ignored) {}

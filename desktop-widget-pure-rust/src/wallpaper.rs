@@ -11,24 +11,22 @@ use windows_sys::Win32::Foundation::POINT;
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETDESKWALLPAPER};
 
+/// Blurred, downscaled copy of the wallpaper as it appears on one monitor.
+struct BlurredMonitor {
+    key: (i32, i32, u32, u32, u32), // monitor x, y, w, h, blur radius
+    factor: u32,
+    image: RgbaImage,
+}
+
+const MAX_CACHED_MONITORS: usize = 4;
+
+#[derive(Default)]
 pub struct WallpaperBlurCache {
     cached_path: Option<PathBuf>,
     cached_mtime: Option<SystemTime>,
-    cached_image: Option<RgbaImage>,
+    monitors: Vec<BlurredMonitor>,
     cached_region_key: Option<(i32, i32, u32, u32, u32, u8)>,
     cached_bgra: Vec<u8>,
-}
-
-impl Default for WallpaperBlurCache {
-    fn default() -> Self {
-        Self {
-            cached_path: None,
-            cached_mtime: None,
-            cached_image: None,
-            cached_region_key: None,
-            cached_bgra: Vec::new(),
-        }
-    }
 }
 
 impl WallpaperBlurCache {
@@ -54,7 +52,7 @@ impl WallpaperBlurCache {
             _ => 0,
         };
         let radius = blur_radius.min(36);
-        self.ensure_wallpaper_loaded();
+        self.refresh_wallpaper_source();
 
         let key = (win_x, win_y, w, h, radius, theme_code);
         if self.cached_region_key == Some(key) && self.cached_bgra.len() == (w * h * 4) as usize {
@@ -64,15 +62,12 @@ impl WallpaperBlurCache {
         let total = (w * h * 4) as usize;
         let mut rgba = vec![0u8; total];
 
-        if let Some(ref wp) = self.cached_image {
-            let (mon_x, mon_y, mon_w, mon_h) = monitor_bounds_at(win_x + (w as i32) / 2, win_y + (h as i32) / 2);
-            sample_wallpaper_cover(wp, mon_x, mon_y, mon_w, mon_h, win_x, win_y, w, h, radius, &mut rgba);
+        let bounds = monitor_bounds_at(win_x + (w as i32) / 2, win_y + (h as i32) / 2);
+        if let Some(index) = self.blurred_monitor(bounds, radius) {
+            // Cheap crop: the blur was already applied to the whole monitor image.
+            crop_blurred(&self.monitors[index], win_x, win_y, w, h, &mut rgba);
         } else {
             fill_fallback_gradient(w, h, theme_code, &mut rgba);
-        }
-
-        if radius > 0 {
-            gaussian_like_blur_rgba(&mut rgba, w as usize, h as usize, radius as usize);
         }
 
         // Convert RGBA -> premultiplied BGRA with smooth anti-aliased rounded corners
@@ -103,24 +98,71 @@ impl WallpaperBlurCache {
         &self.cached_bgra
     }
 
-    fn ensure_wallpaper_loaded(&mut self) {
+    /// Drop the blurred copies when the wallpaper file changes.
+    fn refresh_wallpaper_source(&mut self) {
         let Some(path) = get_current_wallpaper_path() else {
             return;
         };
         let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        if self.cached_path.as_ref() == Some(&path) && self.cached_mtime == mtime && self.cached_image.is_some()
-        {
-            return;
+        if self.cached_path.as_ref() != Some(&path) || self.cached_mtime != mtime {
+            self.cached_path = Some(path);
+            self.cached_mtime = mtime;
+            self.monitors.clear();
+            self.cached_region_key = None;
         }
-        if let Ok(img) = image::open(&path) {
-            let rgba = img.to_rgba8();
-            if rgba.width() > 0 && rgba.height() > 0 {
-                self.cached_image = Some(rgba);
-                self.cached_path = Some(path);
-                self.cached_mtime = mtime;
-                self.cached_region_key = None;
-            }
+    }
+
+    /// Index of the blurred image for this monitor, building it on first use.
+    /// The full-size wallpaper is decoded only here and freed right after.
+    fn blurred_monitor(&mut self, bounds: (i32, i32, u32, u32), radius: u32) -> Option<usize> {
+        let (mon_x, mon_y, mon_w, mon_h) = bounds;
+        let key = (mon_x, mon_y, mon_w, mon_h, radius);
+        if let Some(index) = self.monitors.iter().position(|m| m.key == key) {
+            return Some(index);
         }
+
+        // TranscodedWallpaper has no extension, so detect the format from the content.
+        let source = image::ImageReader::open(self.cached_path.as_ref()?)
+            .ok()?
+            .with_guessed_format()
+            .ok()?
+            .decode()
+            .ok()?
+            .to_rgba8();
+        if source.width() == 0 || source.height() == 0 {
+            return None;
+        }
+
+        // Stronger blur allows a smaller image; no blur keeps full resolution.
+        let factor = (radius / 4).clamp(1, 4);
+        let small_w = mon_w.div_ceil(factor).max(1);
+        let small_h = mon_h.div_ceil(factor).max(1);
+        let mut small = vec![0u8; (small_w * small_h * 4) as usize];
+        sample_wallpaper_cover(&source, mon_w, mon_h, factor, small_w, small_h, &mut small);
+        drop(source);
+
+        let small_radius = (radius + factor / 2) / factor;
+        if small_radius > 0 {
+            gaussian_like_blur_rgba(
+                &mut small,
+                small_w as usize,
+                small_h as usize,
+                small_radius as usize,
+            );
+        }
+
+        // Keep one image per monitor (replace the old radius), with a small upper bound.
+        self.monitors
+            .retain(|m| (m.key.0, m.key.1, m.key.2, m.key.3) != bounds);
+        if self.monitors.len() >= MAX_CACHED_MONITORS {
+            self.monitors.remove(0);
+        }
+        self.monitors.push(BlurredMonitor {
+            key,
+            factor,
+            image: RgbaImage::from_raw(small_w, small_h, small)?,
+        });
+        Some(self.monitors.len() - 1)
     }
 }
 
@@ -199,17 +241,14 @@ fn monitor_bounds_at(px: i32, py: i32) -> (i32, i32, u32, u32) {
     (0, 0, 1920, 1080)
 }
 
+/// Render the wallpaper as the monitor shows it, at 1/factor resolution.
 fn sample_wallpaper_cover(
     wp: &RgbaImage,
-    mon_x: i32,
-    mon_y: i32,
     mon_w: u32,
     mon_h: u32,
-    win_x: i32,
-    win_y: i32,
+    factor: u32,
     w: u32,
     h: u32,
-    _radius: u32,
     out_rgba: &mut [u8],
 ) {
     let iw = wp.width() as f32;
@@ -219,27 +258,56 @@ fn sample_wallpaper_cover(
 
     // Cover/Fill mapping (default Windows wallpaper fit mode)
     let scale = (mw / iw).max(mh / ih);
-    let draw_w = iw * scale;
-    let draw_h = ih * scale;
-    let off_x = (draw_w - mw) * 0.5;
-    let off_y = (draw_h - mh) * 0.5;
+    let off_x = (iw * scale - mw) * 0.5;
+    let off_y = (ih * scale - mh) * 0.5;
 
     let max_ix = (wp.width() - 1) as i32;
     let max_iy = (wp.height() - 1) as i32;
     let raw = wp.as_raw();
     let stride = wp.width() as usize * 4;
+    let f = factor as f32;
 
     for y in 0..h {
-        let sy = (((win_y + y as i32 - mon_y) as f32 + off_y) / scale).round() as i32;
-        let cy = sy.clamp(0, max_iy) as usize;
+        let py = (y as f32 + 0.5) * f - 0.5;
+        let cy = (((py + off_y) / scale).round() as i32).clamp(0, max_iy) as usize;
         for x in 0..w {
-            let sx = (((win_x + x as i32 - mon_x) as f32 + off_x) / scale).round() as i32;
-            let cx = sx.clamp(0, max_ix) as usize;
+            let px = (x as f32 + 0.5) * f - 0.5;
+            let cx = (((px + off_x) / scale).round() as i32).clamp(0, max_ix) as usize;
             let src = cy * stride + cx * 4;
             let dst = ((y * w + x) * 4) as usize;
-            out_rgba[dst] = raw[src];
-            out_rgba[dst + 1] = raw[src + 1];
-            out_rgba[dst + 2] = raw[src + 2];
+            out_rgba[dst..dst + 3].copy_from_slice(&raw[src..src + 3]);
+            out_rgba[dst + 3] = 255;
+        }
+    }
+}
+
+/// Bilinear crop of the pre-blurred monitor image behind the window.
+fn crop_blurred(m: &BlurredMonitor, win_x: i32, win_y: i32, w: u32, h: u32, out_rgba: &mut [u8]) {
+    let (mon_x, mon_y, ..) = m.key;
+    let f = m.factor as f32;
+    let max_x = (m.image.width() - 1) as f32;
+    let max_y = (m.image.height() - 1) as f32;
+    let raw = m.image.as_raw();
+    let stride = m.image.width() as usize * 4;
+
+    for y in 0..h {
+        let sy = (((win_y - mon_y + y as i32) as f32 + 0.5) / f - 0.5).clamp(0.0, max_y);
+        let y0 = sy as usize;
+        let y1 = (y0 + 1).min(max_y as usize);
+        let ty = sy - y0 as f32;
+        for x in 0..w {
+            let sx = (((win_x - mon_x + x as i32) as f32 + 0.5) / f - 0.5).clamp(0.0, max_x);
+            let x0 = sx as usize;
+            let x1 = (x0 + 1).min(max_x as usize);
+            let tx = sx - x0 as f32;
+            let dst = ((y * w + x) * 4) as usize;
+            for c in 0..3 {
+                let top = raw[y0 * stride + x0 * 4 + c] as f32 * (1.0 - tx)
+                    + raw[y0 * stride + x1 * 4 + c] as f32 * tx;
+                let bottom = raw[y1 * stride + x0 * 4 + c] as f32 * (1.0 - tx)
+                    + raw[y1 * stride + x1 * 4 + c] as f32 * tx;
+                out_rgba[dst + c] = (top * (1.0 - ty) + bottom * ty).round() as u8;
+            }
             out_rgba[dst + 3] = 255;
         }
     }
