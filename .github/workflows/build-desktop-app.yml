@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: desktop-rust-release
+  cancel-in-progress: false
+
 jobs:
   build-windows-desktop-app:
     runs-on: windows-latest
@@ -70,7 +74,7 @@ jobs:
               found = [(1, 0, 0)]
               try:
                   out = subprocess.check_output(
-                      ['gh', 'release', 'list', '--limit', '100', '--json', 'tagName'],
+                      ['gh', 'release', 'list', '--limit', '100', '--json', 'tagName,name'],
                       text=True,
                       stderr=subprocess.DEVNULL,
                   )
@@ -80,13 +84,17 @@ jobs:
                           parsed = parse_ver(tag)
                           if parsed:
                               found.append(parsed)
+                      elif tag == 'Desktop-Rust':
+                          m = re.search(r'QLVB PRO Desktop v(\d+\.\d+\.\d+)', item.get('name', ''))
+                          if m:
+                              found.append(parse_ver(m.group(1)))
               except Exception:
-                  pass
+                  raise
               cur_major, cur_minor, cur_patch = max(found)
               major, minor, patch = cur_major, cur_minor, cur_patch + 1
 
           version = f'{major}.{minor}.{patch}'
-          tag_name = f'app-v{version}'
+          tag_name = 'Desktop-Rust'
           print(f'Resolved QLVB PRO Desktop version: {version} (tag={tag_name})')
 
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as fh:
@@ -190,6 +198,19 @@ jobs:
 
           if ($exists) {
             gh release upload $env:TAG_NAME $exe --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Upload failed" }
+            gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/git/refs/tags/$env:TAG_NAME" -f "sha=$env:GITHUB_SHA" -F force=true
+            if ($LASTEXITCODE -ne 0) { throw "Tag update failed" }
+            gh release edit $env:TAG_NAME --title "QLVB PRO Desktop v$($env:APP_VERSION) (Tauri + Rust Portable EXE)"
+            if ($LASTEXITCODE -ne 0) { throw "Release update failed" }
+            $assets = gh release view $env:TAG_NAME --json assets --jq '.assets[].name'
+            if ($LASTEXITCODE -ne 0) { throw "Asset listing failed" }
+            foreach ($asset in $assets) {
+              if ($asset -ne $exe -and $asset -like "QLVB-PRO-Desktop-v*-Portable.exe") {
+                gh release delete-asset $env:TAG_NAME $asset --yes
+                if ($LASTEXITCODE -ne 0) { throw "Asset cleanup failed" }
+              }
+            }
           } else {
             gh release create $env:TAG_NAME $exe `
               --title "QLVB PRO Desktop v$($env:APP_VERSION) (Tauri + Rust Portable EXE)" `
