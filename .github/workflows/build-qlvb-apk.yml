@@ -13,6 +13,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: qlvb-apk-fixed-release
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -70,19 +74,21 @@ jobs:
               except Exception:
                   pass
 
-              # 2. Quet tat ca GitHub Releases hien co
-              try:
-                  out = subprocess.check_output(
-                      ["gh", "release", "list", "--limit", "100", "--json", "tagName"],
-                      text=True,
-                      stderr=subprocess.DEVNULL,
-                  )
-                  for item in json.loads(out or "[]"):
-                      parsed = parse_ver(item.get("tagName", ""))
-                      if parsed:
-                          found.append(parsed)
-              except Exception:
-                  pass
+              # 2. Doc tag cu va phien ban tu Release APK co dinh
+              out = subprocess.check_output(
+                  ["gh", "release", "list", "--limit", "100", "--json", "tagName,name"],
+                  text=True,
+              )
+              for item in json.loads(out or "[]"):
+                  parsed = parse_ver(item.get("tagName", ""))
+                  if parsed:
+                      found.append(parsed)
+                  if item.get("tagName") == "APK":
+                      match = re.search(r"QLVB PRO v(\d+)\.(\d+)\b", item.get("name") or "")
+                      if match:
+                          found.append((int(match.group(1)), int(match.group(2))))
+                      else:
+                          raise SystemExit("Cannot determine version from APK release title.")
 
               cur_major, cur_minor = max(found)
               if cur_minor >= 9:
@@ -92,7 +98,7 @@ jobs:
 
           version_name = f"{major}.{minor}"
           version_code = major * 10 + minor
-          tag_name = f"v{version_name}"
+          tag_name = "APK"
 
           print(f"Resolved APK version: {version_name} (versionCode={version_code}, tag={tag_name})")
 
@@ -1134,25 +1140,34 @@ jobs:
         run: |
           APK_OUT="QLVB-PRO-v${APP_VERSION_NAME}.apk"
 
-          set +e
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            RELEASE_LOG=$(gh release upload "$TAG_NAME" "$APK_OUT" --clobber 2>&1)
-            RC=$?
-          else
-            RELEASE_LOG=$(gh release create "$TAG_NAME" \
-              "$APK_OUT" \
-              --title "QLVB PRO v${APP_VERSION_NAME} (Build ${GITHUB_RUN_NUMBER})" \
-              --notes "APK phien ban ${APP_VERSION_NAME} (versionCode ${APP_VERSION_CODE}) tu dong dong goi bang GitHub Actions." \
-              --prerelease \
-              --target "$GITHUB_SHA" 2>&1)
-            RC=$?
-          fi
-          set -e
+          set -euo pipefail
+          TITLE="QLVB PRO v${APP_VERSION_NAME} (Build ${GITHUB_RUN_NUMBER})"
+          NOTES="APK phien ban ${APP_VERSION_NAME} (versionCode ${APP_VERSION_CODE}) tu dong dong goi bang GitHub Actions."
 
+          publish() {
+            if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+              gh release upload "$TAG_NAME" "$APK_OUT" --clobber
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG_NAME}" -f sha="$GITHUB_SHA" -F force=true
+              gh release edit "$TAG_NAME" --title "$TITLE" --notes "$NOTES" --prerelease
+              gh release view "$TAG_NAME" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+                if [[ "$asset" == *.apk && "$asset" != "$APK_OUT" ]]; then
+                  gh release delete-asset "$TAG_NAME" "$asset" --yes
+                fi
+              done
+            else
+              gh release create "$TAG_NAME" "$APK_OUT" --title "$TITLE" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
+            fi
+          }
+
+          export APK_OUT TITLE NOTES
+          set +e
+          RELEASE_LOG=$(bash -euo pipefail -c "$(declare -f publish); publish" 2>&1)
+          RC=$?
+          set -e
           echo "$RELEASE_LOG"
           if [ "$RC" -ne 0 ]; then
             if echo "$RELEASE_LOG" | grep -qiE "403|Resource not accessible by integration"; then
-              echo "::warning::Khong du quyen ghi GitHub Releases (HTTP 403). File ${APK_OUT} da duoc tai len san o muc Artifacts cua lan chay nay. De bat tu dong tao Release, vao GitHub Repo -> Settings -> Actions -> General -> Workflow permissions -> chon 'Read and write permissions' (hoac them secret RELEASE_TOKEN)."
+              echo "::warning::Khong du quyen ghi GitHub Releases (HTTP 403). APK da co trong Artifacts."
               exit 0
             fi
             exit "$RC"
