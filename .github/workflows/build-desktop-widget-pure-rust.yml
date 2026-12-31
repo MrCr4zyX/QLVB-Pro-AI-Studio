@@ -9,6 +9,10 @@ on:
         default: ''
         type: string
 
+concurrency:
+  group: widget-rust-release
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -51,23 +55,28 @@ jobs:
               found = [(1, 0, 0)]
               try:
                   out = subprocess.check_output(
-                      ['gh', 'release', 'list', '--limit', '100', '--json', 'tagName'],
+                      ['gh', 'release', 'list', '--limit', '100', '--json', 'tagName,name'],
                       text=True,
                       stderr=subprocess.DEVNULL,
                   )
                   for item in json.loads(out or '[]'):
                       tag = item.get('tagName', '')
-                      if tag.startswith('pure-v'):
+                      if tag == 'Widget-Rust':
+                          match = re.search(r'\bv(\d+\.\d+\.\d+)\b', item.get('name') or '')
+                          if not match:
+                              raise ValueError('Cannot read Widget-Rust version from release title')
+                          found.append(parse_ver(match.group(1)))
+                      elif tag.startswith('pure-v'):
                           parsed = parse_ver(tag)
                           if parsed:
                               found.append(parsed)
               except Exception:
-                  pass
+                  raise
               cur_major, cur_minor, cur_patch = max(found)
               major, minor, patch = cur_major, cur_minor, cur_patch + 1
 
           version = f'{major}.{minor}.{patch}'
-          tag_name = f'pure-v{version}'
+          tag_name = 'Widget-Rust'
           print(f'Resolved Pure Rust Widget version: {version} (tag={tag_name})')
 
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as fh:
@@ -161,10 +170,24 @@ jobs:
 
           if ($exists) {
             gh release upload $env:TAG_NAME $exe --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Upload failed" }
+            gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/git/refs/tags/$env:TAG_NAME" -f "sha=$env:GITHUB_SHA" -F force=true
+            if ($LASTEXITCODE -ne 0) { throw "Tag update failed" }
+            gh release edit $env:TAG_NAME --title "QLVB Desktop Widget Pure Rust v$($env:WIDGET_VERSION) (Zero WebView2)" --prerelease
+            if ($LASTEXITCODE -ne 0) { throw "Release update failed" }
+            $assets = gh release view $env:TAG_NAME --json assets --jq '.assets[].name'
+            if ($LASTEXITCODE -ne 0) { throw "Asset listing failed" }
+            foreach ($asset in $assets) {
+              if ($asset -ne $exe -and $asset -like 'QLVB-Desktop-Widget-PureRust-v*-Portable.exe') {
+                gh release delete-asset $env:TAG_NAME $asset --yes
+                if ($LASTEXITCODE -ne 0) { throw "Asset cleanup failed" }
+              }
+            }
           } else {
             gh release create $env:TAG_NAME $exe `
               --title "QLVB Desktop Widget Pure Rust v$($env:WIDGET_VERSION) (Zero WebView2)" `
               --notes "Bản widget lịch báo cáo viết thuần Rust + Win32/GDI+ (không chạy ngầm Microsoft Edge WebView2). Hỗ trợ làm mờ Gaussian thật 0-36 px tùy chỉnh, ghim Desktop Win+D, đồng bộ QLVB_SYNC_V1 từ QLVB PRO." `
               --prerelease `
               --target $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw "Release creation failed" }
           }
